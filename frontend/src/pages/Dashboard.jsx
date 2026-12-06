@@ -1,48 +1,53 @@
-import { useState, useEffect } from 'react'
-import { getExpenses, addExpense } from '../services/api'
-import './Dashboard.css'
+import { CheckCircle2, LogOut, Wallet } from 'lucide-react'
+import toast from 'react-hot-toast'
+import { useAuth } from '../context/AuthContext'
 
 export default function Dashboard() {
-  const [expenses, setExpenses] = useState([])
-  const [loading, setLoading] = useState(true)
+  const { user, logout } = useAuth()
 
-  useEffect(() => {
-    loadExpenses()
-  }, []) // mảng rỗng = chỉ chạy 1 lần khi component vừa hiện lên
-
-  async function loadExpenses() {
-    try {
-      const data = await getExpenses()
-      setExpenses(data)
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
+  const handleLogout = () => {
+    logout()
+    toast.success('Đã đăng xuất')
   }
 
-  const total = expenses.reduce((sum, item) => sum + item.amount, 0)
-
-  if (loading) return <p>Đang tải...</p>
-
   return (
-    <div className="dashboard">
-      <div className="summary-card">
-        <span className="summary-label">Tổng chi tháng này</span>
-        <span className="summary-amount">{total.toLocaleString('vi-VN')}đ</span>
-      </div>
-
-      <ul className="expense-list">
-        {expenses.map((item) => (
-          <li key={item.id} className="expense-row">
-            <div>
-              <div className="expense-note">{item.note}</div>
-              <div className="expense-category">{item.date}</div>
+    <div className="min-h-screen bg-slate-50 p-4 sm:p-8">
+      <div className="max-w-3xl mx-auto">
+        <header className="flex items-center justify-between bg-white rounded-2xl border border-slate-200 px-5 py-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center">
+              <Wallet className="w-5 h-5" />
             </div>
-            <div className="expense-amount">{item.amount.toLocaleString('vi-VN')}đ</div>
-          </li>
-        ))}
-      </ul>
+            <div>
+              <h1 className="font-bold text-[#0F2942] leading-tight">Quản Lý Chi Tiêu</h1>
+              <p className="text-xs text-slate-500">{user?.email}</p>
+            </div>
+          </div>
+
+          <button
+            onClick={handleLogout}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            Đăng xuất
+          </button>
+        </header>
+
+        <main className="mt-6 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-6 h-6 text-teal-600 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-lg font-bold text-[#0F2942]">
+                Xin chào, {user?.full_name}!
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">
+                Luồng Đăng ký, Đăng nhập và bảo mật JWT của Nhiệm vụ 1 (Sprint 1) đã thông suốt.
+                Hệ thống cũng đã tự động tạo 2 ví mặc định (Tiền mặt & Ngân hàng) trong cơ sở dữ liệu cho tài khoản của bạn.
+              </p>
+            </div>
+          </div>
+        </main>
+      </div>
     </div>
   )
 }

@@ -1,21 +1,21 @@
-const jwt = require('jsonwebtoken')
+﻿const jwt = require('jsonwebtoken')
 
-function requireAuth(req, res, next) {
-  const authHeader = req.headers.authorization // dạng: "Bearer eyJhbG..."
+function authMiddleware(req, res, next) {
+  const authHeader = req.headers.authorization
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Chưa đăng nhập' })
+    return res.status(401).json({ success: false, message: 'Vui lòng đăng nhập để tiếp tục' })
   }
 
-  const token = authHeader.split(' ')[1] // lấy phần sau chữ "Bearer "
+  const token = authHeader.split(' ')[1]
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET)
-    req.userId = decoded.userId // gắn userId vào request, để route sau dùng
-    next() // cho phép đi tiếp vào route thật
+    req.user = { id: decoded.id, email: decoded.email }
+    next()
   } catch (err) {
-    res.status(401).json({ error: 'Token không hợp lệ hoặc đã hết hạn' })
+    return res.status(401).json({ success: false, message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' })
   }
 }
 
-module.exports = requireAuth
+module.exports = authMiddleware

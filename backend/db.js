@@ -1,41 +1,135 @@
-const Database = require('better-sqlite3')
-const db = new Database('expenses.db') // tự tạo file expenses.db nếu chưa có
+const { DatabaseSync } = require('node:sqlite')
+const path = require('path')
 
-// Bật ràng buộc khóa ngoại (foreign key) - mặc định SQLite tắt tính năng này
-db.pragma('foreign_keys = ON')
+const db = new DatabaseSync(path.join(__dirname, 'expenses.db'))
 
-// Tạo bảng users nếu chưa tồn tại
+// Bật khóa ngoại và chế độ WAL
+db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;')
+
+// Helper chạy Transaction an toàn (thay thế cho db.transaction của better-sqlite3)
+function runTransaction(fn) {
+  db.exec('BEGIN')
+  try {
+    const result = fn()
+    db.exec('COMMIT')
+    return result
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+// 1. Bảng users
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    full_name TEXT NOT NULL,
     email TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
+    currency TEXT DEFAULT 'VND',
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
   )
 `)
 
-// Tạo bảng categories
+// 2. Bảng wallets
 db.exec(`
-  CREATE TABLE IF NOT EXISTS categories (
+  CREATE TABLE IF NOT EXISTS wallets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
     name TEXT NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id)
+    type TEXT NOT NULL CHECK(type IN ('cash', 'bank', 'ewallet')),
+    balance INTEGER NOT NULL DEFAULT 0,
+    icon TEXT DEFAULT 'wallet',
+    color TEXT DEFAULT '#0D9488',
+    is_archived INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   )
 `)
 
-// Tạo bảng expenses
+// 3. Bảng categories
 db.exec(`
-  CREATE TABLE IF NOT EXISTS expenses (
+  CREATE TABLE IF NOT EXISTS categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL CHECK(type IN ('income', 'expense')),
+    icon TEXT DEFAULT 'tag',
+    color TEXT DEFAULT '#64748B',
+    is_default INTEGER DEFAULT 0,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  )
+`)
+
+// 4. Bảng transactions
+db.exec(`
+  CREATE TABLE IF NOT EXISTS transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
+    wallet_id INTEGER NOT NULL,
     category_id INTEGER,
-    amount REAL NOT NULL,
-    note TEXT,
-    date TEXT NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id),
-    FOREIGN KEY (category_id) REFERENCES categories(id)
+    type TEXT NOT NULL CHECK(type IN ('income', 'expense', 'transfer')),
+    amount INTEGER NOT NULL CHECK(amount > 0),
+    note TEXT DEFAULT '',
+    transaction_date TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON DELETE RESTRICT,
+    FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
   )
 `)
 
-module.exports = db
+// 5. Bảng budgets
+db.exec(`
+  CREATE TABLE IF NOT EXISTS budgets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    category_id INTEGER NOT NULL,
+    month INTEGER NOT NULL CHECK(month BETWEEN 1 AND 12),
+    year INTEGER NOT NULL,
+    amount_limit INTEGER NOT NULL CHECK(amount_limit > 0),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE,
+    UNIQUE(user_id, category_id, month, year)
+  )
+`)
+
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_transactions_user_date
+  ON transactions(user_id, transaction_date DESC)
+`)
+
+// Seed danh mục mặc định nếu chưa có
+const defaultCount = db.prepare('SELECT COUNT(*) as count FROM categories WHERE is_default = 1').get().count
+if (defaultCount === 0) {
+  const defaultCategories = [
+    { name: 'Ăn uống', type: 'expense', icon: 'utensils', color: '#EF4444' },
+    { name: 'Đi lại & Xăng xe', type: 'expense', icon: 'car', color: '#F97316' },
+    { name: 'Tiền nhà & Điện nước', type: 'expense', icon: 'home', color: '#8B5CF6' },
+    { name: 'Mua sắm', type: 'expense', icon: 'shopping-bag', color: '#EC4899' },
+    { name: 'Cà phê & Giao lưu', type: 'expense', icon: 'coffee', color: '#D97706' },
+    { name: 'Giải trí', type: 'expense', icon: 'gamepad-2', color: '#6366F1' },
+    { name: 'Sức khỏe', type: 'expense', icon: 'heart-pulse', color: '#10B981' },
+    { name: 'Học tập', type: 'expense', icon: 'book-open', color: '#3B82F6' },
+    { name: 'Hiếu hỉ & Quà tặng', type: 'expense', icon: 'gift', color: '#F43F5E' },
+    { name: 'Chi tiêu khác', type: 'expense', icon: 'more-horizontal', color: '#64748B' },
+    { name: 'Lương', type: 'income', icon: 'banknote', color: '#16A34A' },
+    { name: 'Thưởng', type: 'income', icon: 'award', color: '#0D9488' },
+    { name: 'Làm thêm / Freelance', type: 'income', icon: 'briefcase', color: '#2563EB' },
+    { name: 'Gia đình hỗ trợ', type: 'income', icon: 'users', color: '#059669' },
+    { name: 'Thu nhập khác', type: 'income', icon: 'plus-circle', color: '#64748B' },
+  ]
+
+  const insertCat = db.prepare(
+    'INSERT INTO categories (user_id, name, type, icon, color, is_default) VALUES (NULL, ?, ?, ?, ?, 1)'
+  )
+
+  runTransaction(() => {
+    for (const item of defaultCategories) {
+      insertCat.run(item.name, item.type, item.icon, item.color)
+    }
+  })
+  console.log('Đã khởi tạo danh mục mặc định thành công.')
+}
+
+module.exports = { db, runTransaction }

@@ -1,36 +1,30 @@
-const API_URL = 'http://localhost:5000/api'
+﻿import axios from 'axios'
 
-function getToken() {
-  return localStorage.getItem('token')
-}
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
+  headers: { 'Content-Type': 'application/json' },
+})
 
-export async function login(email, password) {
-  const res = await fetch(`${API_URL}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  })
-  if (!res.ok) throw new Error('Đăng nhập thất bại')
-  return res.json() // { token, email }
-}
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem('token')
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
 
-export async function getExpenses() {
-  const res = await fetch(`${API_URL}/expenses`, {
-    headers: { Authorization: `Bearer ${getToken()}` },
-  })
-  if (!res.ok) throw new Error('Không lấy được dữ liệu')
-  return res.json()
-}
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const isAuthRoute = error.config?.url?.includes('/auth/login')
+    if (error.response?.status === 401 && !isAuthRoute) {
+      localStorage.removeItem('token')
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'
+      }
+    }
+    return Promise.reject(error)
+  }
+)
 
-export async function addExpense(expense) {
-  const res = await fetch(`${API_URL}/expenses`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${getToken()}`,
-    },
-    body: JSON.stringify(expense),
-  })
-  if (!res.ok) throw new Error('Thêm thất bại')
-  return res.json()
-}
+export default api
