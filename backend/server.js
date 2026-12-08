@@ -1,3 +1,4 @@
+const dashboardRoutes = require('./routes/dashboard')
 const walletRoutes = require('./routes/wallets')
 const categoryRoutes = require('./routes/categories')
 const transactionRoutes = require('./routes/transactions')
@@ -56,3 +57,11 @@ app.use('/api/auth', authLimiter, authRoutes)
 app.use('/api/wallets', walletRoutes)
 app.use('/api/categories', categoryRoutes)
 app.use('/api/transactions', transactionRoutes)
+
+app.use('/api/auth', authLimiter, authRoutes)
+app.use('/api/wallets', walletRoutes)
+app.use('/api/categories', categoryRoutes)
+app.use('/api/transactions', transactionRoutes)
+app.use('/api/dashboard', dashboardRoutes)
+
+app.use('/api/budgets', budgetRoutes)
