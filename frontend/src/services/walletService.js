@@ -3,7 +3,7 @@ import api from './api'
 export const walletService = {
   getAll: async () => {
     const res = await api.get('/wallets')
-    return res.data.data // { wallets, totalBalance }
+    return res.data.data
   },
   create: async (data) => {
     const res = await api.post('/wallets', data)
@@ -15,6 +15,10 @@ export const walletService = {
   },
   remove: async (id) => {
     const res = await api.delete(`/wallets/${id}`)
+    return res.data
+  },
+  transfer: async (data) => {
+    const res = await api.post('/wallets/transfer', data)
     return res.data
   },
 }
