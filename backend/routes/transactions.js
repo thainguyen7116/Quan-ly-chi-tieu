@@ -18,63 +18,122 @@ const transactionSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày giao dịch phải theo định dạng YYYY-MM-DD'),
 })
 
-// Helper tính delta số dư ví (+ nếu income, - nếu expense)
 const getBalanceDelta = (type, amount) => (type === 'income' ? amount : -amount)
 
-// GET /api/transactions - Lấy danh sách giao dịch (có lọc theo tháng/năm, loại, ví, danh mục)
+// GET /api/transactions - Lọc nâng cao + Tìm kiếm + Phân trang
 router.get('/', (req, res, next) => {
   try {
-    const { month, year, type, walletId, categoryId, search } = req.query
+    const {
+      month,
+      year,
+      startDate,
+      endDate,
+      type,
+      walletId,
+      categoryId,
+      search,
+      page = 1,
+      limit = 20,
+    } = req.query
 
-    let sql = `
-      SELECT t.*,
-             w.name AS wallet_name, w.type AS wallet_type, w.color AS wallet_color,
-             c.name AS category_name, c.icon AS category_icon, c.color AS category_color
-      FROM transactions t
-      JOIN wallets w ON t.wallet_id = w.id
-      LEFT JOIN categories c ON t.category_id = c.id
-      WHERE t.user_id = ?
-    `
+    const whereClauses = ['t.user_id = ?']
     const params = [req.user.id]
 
-    if (month && year) {
+    // Ưu tiên lọc khoảng ngày nếu có, ngược lại lọc theo tháng/năm
+    if (startDate || endDate) {
+      if (startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+        whereClauses.push('t.transaction_date >= ?')
+        params.push(startDate)
+      }
+      if (endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+        whereClauses.push('t.transaction_date <= ?')
+        params.push(endDate)
+      }
+    } else if (month && year) {
       const monthStr = String(month).padStart(2, '0')
-      sql += ` AND strftime('%Y-%m', t.transaction_date) = ?`
+      whereClauses.push("strftime('%Y-%m', t.transaction_date) = ?")
       params.push(`${year}-${monthStr}`)
     }
-    if (type === 'income' || type === 'expense') {
-      sql += ` AND t.type = ?`
+
+    if (type === 'income' || type === 'expense' || type === 'transfer') {
+      whereClauses.push('t.type = ?')
       params.push(type)
     }
     if (walletId) {
-      sql += ` AND t.wallet_id = ?`
+      whereClauses.push('t.wallet_id = ?')
       params.push(Number(walletId))
     }
     if (categoryId) {
-      sql += ` AND t.category_id = ?`
+      whereClauses.push('t.category_id = ?')
       params.push(Number(categoryId))
     }
     if (search && search.trim()) {
-      sql += ` AND (t.note LIKE ? OR c.name LIKE ?)`
+      whereClauses.push("(t.note LIKE ? OR COALESCE(c.name, '') LIKE ?)")
       const keyword = `%${search.trim()}%`
       params.push(keyword, keyword)
     }
 
-    sql += ` ORDER BY t.transaction_date DESC, t.id DESC`
+    const whereSQL = whereClauses.join(' AND ')
 
-    const transactions = db.prepare(sql).all(...params)
-    res.json({ success: true, data: transactions })
+    // 1. Tính tổng số dòng & tổng Thu/Chi của tập đang lọc
+    const summaryRow = db
+      .prepare(
+        `SELECT
+           COUNT(*) AS total,
+           COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS totalIncome,
+           COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS totalExpense
+         FROM transactions t
+         LEFT JOIN categories c ON t.category_id = c.id
+         WHERE ${whereSQL}`
+      )
+      .get(...params)
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1)
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20))
+    const offset = (pageNum - 1) * limitNum
+    const totalPages = Math.max(1, Math.ceil(summaryRow.total / limitNum))
+
+    // 2. Lấy danh sách giao dịch theo trang
+    const transactions = db
+      .prepare(
+        `SELECT t.*,
+                w.name AS wallet_name, w.type AS wallet_type, w.color AS wallet_color,
+                c.name AS category_name, c.icon AS category_icon, c.color AS category_color
+         FROM transactions t
+         JOIN wallets w ON t.wallet_id = w.id
+         LEFT JOIN categories c ON t.category_id = c.id
+         WHERE ${whereSQL}
+         ORDER BY t.transaction_date DESC, t.id DESC
+         LIMIT ? OFFSET ?`
+      )
+      .all(...params, limitNum, offset)
+
+    res.json({
+      success: true,
+      data: {
+        transactions,
+        summary: {
+          totalIncome: summaryRow.totalIncome,
+          totalExpense: summaryRow.totalExpense,
+        },
+        pagination: {
+          page: pageNum,
+          limit: limitNum,
+          total: summaryRow.total,
+          totalPages,
+        },
+      },
+    })
   } catch (err) {
     next(err)
   }
 })
 
-// POST /api/transactions - Thêm giao dịch mới + cập nhật số dư ví
+// POST /api/transactions
 router.post('/', validate(transactionSchema), (req, res, next) => {
   try {
     const { wallet_id, category_id, type, amount, note, transaction_date } = req.body
 
-    // Kiểm tra ví thuộc về user
     const wallet = db
       .prepare('SELECT id FROM wallets WHERE id = ? AND user_id = ?')
       .get(wallet_id, req.user.id)
@@ -82,7 +141,6 @@ router.post('/', validate(transactionSchema), (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Ví không tồn tại' })
     }
 
-    // Kiểm tra danh mục hợp lệ
     const category = db
       .prepare('SELECT id FROM categories WHERE id = ? AND (is_default = 1 OR user_id = ?)')
       .get(category_id, req.user.id)
@@ -114,7 +172,7 @@ router.post('/', validate(transactionSchema), (req, res, next) => {
   }
 })
 
-// PUT /api/transactions/:id - Sửa giao dịch + hoàn/cập nhật lại số dư ví
+// PUT /api/transactions/:id
 router.put('/:id', validate(transactionSchema), (req, res, next) => {
   try {
     const oldTx = db
@@ -123,6 +181,9 @@ router.put('/:id', validate(transactionSchema), (req, res, next) => {
 
     if (!oldTx) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy giao dịch' })
+    }
+    if (oldTx.type === 'transfer') {
+      return res.status(400).json({ success: false, message: 'Không thể sửa giao dịch chuyển ví' })
     }
 
     const { wallet_id, category_id, type, amount, note, transaction_date } = req.body
@@ -135,7 +196,6 @@ router.put('/:id', validate(transactionSchema), (req, res, next) => {
     }
 
     const updatedTx = runTransaction(() => {
-      // 1. Hoàn lại số dư giao dịch cũ vào ví cũ
       const revertDelta = -getBalanceDelta(oldTx.type, oldTx.amount)
       db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
         revertDelta,
@@ -143,14 +203,12 @@ router.put('/:id', validate(transactionSchema), (req, res, next) => {
         req.user.id
       )
 
-      // 2. Cập nhật dòng giao dịch
       db.prepare(
         `UPDATE transactions
          SET wallet_id = ?, category_id = ?, type = ?, amount = ?, note = ?, transaction_date = ?
          WHERE id = ? AND user_id = ?`
       ).run(wallet_id, category_id, type, amount, note, transaction_date, oldTx.id, req.user.id)
 
-      // 3. Áp dụng số dư giao dịch mới vào ví mới
       const applyDelta = getBalanceDelta(type, amount)
       db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
         applyDelta,
@@ -167,7 +225,7 @@ router.put('/:id', validate(transactionSchema), (req, res, next) => {
   }
 })
 
-// DELETE /api/transactions/:id - Xóa giao dịch + hoàn lại số dư ví
+// DELETE /api/transactions/:id
 router.delete('/:id', (req, res, next) => {
   try {
     const oldTx = db
@@ -176,6 +234,9 @@ router.delete('/:id', (req, res, next) => {
 
     if (!oldTx) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy giao dịch' })
+    }
+    if (oldTx.type === 'transfer') {
+      return res.status(400).json({ success: false, message: 'Không thể xóa giao dịch chuyển ví' })
     }
 
     runTransaction(() => {

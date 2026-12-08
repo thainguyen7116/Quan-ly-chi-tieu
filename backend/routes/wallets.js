@@ -1,6 +1,6 @@
 const express = require('express')
 const { z } = require('zod')
-const { db } = require('../db')
+const { db, runTransaction } = require('../db')
 const authMiddleware = require('../middleware/auth')
 const validate = require('../middleware/validate')
 
@@ -15,7 +15,17 @@ const walletSchema = z.object({
   color: z.string().trim().default('#0D9488'),
 })
 
-// GET /api/wallets - Lấy danh sách ví & tổng tài sản
+const transferSchema = z.object({
+  from_wallet_id: z.coerce.number().int().positive('Vui lòng chọn ví nguồn'),
+  to_wallet_id: z.coerce.number().int().positive('Vui lòng chọn ví đích'),
+  amount: z.coerce.number().int('Số tiền phải là số nguyên').positive('Số tiền phải lớn hơn 0'),
+  transaction_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày giao dịch phải theo định dạng YYYY-MM-DD'),
+  note: z.string().trim().max(200).optional().default(''),
+})
+
+// GET /api/wallets
 router.get('/', (req, res, next) => {
   try {
     const wallets = db
@@ -29,7 +39,7 @@ router.get('/', (req, res, next) => {
   }
 })
 
-// POST /api/wallets - Tạo ví mới
+// POST /api/wallets
 router.post('/', validate(walletSchema), (req, res, next) => {
   try {
     const { name, type, balance, icon, color } = req.body
@@ -46,7 +56,55 @@ router.post('/', validate(walletSchema), (req, res, next) => {
   }
 })
 
-// PUT /api/wallets/:id - Cập nhật thông tin ví
+// POST /api/wallets/transfer - Chuyển tiền nội bộ giữa 2 ví
+router.post('/transfer', validate(transferSchema), (req, res, next) => {
+  try {
+    const { from_wallet_id, to_wallet_id, amount, transaction_date, note } = req.body
+
+    if (from_wallet_id === to_wallet_id) {
+      return res.status(400).json({ success: false, message: 'Ví nguồn và ví đích phải khác nhau' })
+    }
+
+    const fromWallet = db
+      .prepare('SELECT * FROM wallets WHERE id = ? AND user_id = ? AND is_archived = 0')
+      .get(from_wallet_id, req.user.id)
+    const toWallet = db
+      .prepare('SELECT * FROM wallets WHERE id = ? AND user_id = ? AND is_archived = 0')
+      .get(to_wallet_id, req.user.id)
+
+    if (!fromWallet || !toWallet) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy ví nguồn hoặc ví đích' })
+    }
+
+    runTransaction(() => {
+      db.prepare('UPDATE wallets SET balance = balance - ? WHERE id = ? AND user_id = ?').run(
+        amount,
+        fromWallet.id,
+        req.user.id
+      )
+      db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
+        amount,
+        toWallet.id,
+        req.user.id
+      )
+
+      const transferNote = note
+        ? `Chuyển ${fromWallet.name} → ${toWallet.name}: ${note}`
+        : `Chuyển ${fromWallet.name} → ${toWallet.name}`
+
+      db.prepare(
+        `INSERT INTO transactions (user_id, wallet_id, category_id, type, amount, note, transaction_date)
+         VALUES (?, ?, NULL, 'transfer', ?, ?, ?)`
+      ).run(req.user.id, fromWallet.id, amount, transferNote, transaction_date)
+    })
+
+    res.status(201).json({ success: true, message: 'Chuyển tiền giữa các ví thành công' })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// PUT /api/wallets/:id
 router.put('/:id', validate(walletSchema.partial()), (req, res, next) => {
   try {
     const wallet = db
@@ -76,7 +134,7 @@ router.put('/:id', validate(walletSchema.partial()), (req, res, next) => {
   }
 })
 
-// DELETE /api/wallets/:id - Xóa ví
+// DELETE /api/wallets/:id
 router.delete('/:id', (req, res, next) => {
   try {
     const wallet = db
@@ -87,7 +145,6 @@ router.delete('/:id', (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Không tìm thấy ví' })
     }
 
-    // Chặn xóa ví duy nhất
     const walletCount = db
       .prepare('SELECT COUNT(*) as count FROM wallets WHERE user_id = ? AND is_archived = 0')
       .get(req.user.id).count
@@ -95,7 +152,6 @@ router.delete('/:id', (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Không thể xóa ví duy nhất của bạn' })
     }
 
-    // Chặn xóa ví đang có giao dịch
     const txCount = db
       .prepare('SELECT COUNT(*) as count FROM transactions WHERE wallet_id = ? AND user_id = ?')
       .get(wallet.id, req.user.id).count
