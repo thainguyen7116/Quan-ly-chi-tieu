@@ -1,3 +1,6 @@
+const walletRoutes = require('./routes/wallets')
+const categoryRoutes = require('./routes/categories')
+const transactionRoutes = require('./routes/transactions')
 const express = require('express')
 const cors = require('cors')
 const helmet = require('helmet')
@@ -48,3 +51,8 @@ app.use(errorHandler)
 app.listen(PORT, () => {
   console.log(`Server chạy tại http://localhost:${PORT}`)
 })
+
+app.use('/api/auth', authLimiter, authRoutes)
+app.use('/api/wallets', walletRoutes)
+app.use('/api/categories', categoryRoutes)
+app.use('/api/transactions', transactionRoutes)
