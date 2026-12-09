@@ -3,7 +3,7 @@ import toast from 'react-hot-toast'
 import { Calendar, Plus, X } from 'lucide-react'
 import Modal from './ui/Modal'
 import CurrencyInput from './ui/CurrencyInput'
-import { CategoryIcon } from '../utils/categoryIcons'
+import { CategoryBadge } from '../utils/categoryIcons'
 import { getTodayISO } from '../utils/format'
 import { walletService } from '../services/walletService'
 import { categoryService } from '../services/categoryService'
@@ -236,17 +236,14 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
                   <button
                     type="button"
                     onClick={() => handleSelectCategory(cat)}
-                    className={`w-full h-full min-h-[76px] flex flex-col items-center justify-center px-2 py-2.5 rounded-xl border text-center transition ${
+                    className={`w-full h-full min-h-[78px] flex flex-col items-center justify-center px-2 py-2.5 rounded-xl border text-center transition ${
                       selected
-                        ? 'border-teal-600 bg-teal-50 text-teal-700'
-                        : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                        ? 'border-[#14181F] bg-stone-100/80 text-[#14181F]'
+                        : 'border-stone-200 hover:bg-stone-50 text-stone-700'
                     }`}
                   >
-                    <div
-                      className="w-8 h-8 rounded-full flex items-center justify-center text-white mb-1.5 shrink-0"
-                      style={{ backgroundColor: cat.color }}
-                    >
-                      <CategoryIcon name={cat.icon} className="w-4 h-4" />
+                    <div className="mb-1.5">
+                      <CategoryBadge icon={cat.icon} color={cat.color} size="sm" />
                     </div>
                     <span className="text-xs font-medium leading-snug break-words">
                       {cat.name}
@@ -409,7 +406,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
         <button
           type="submit"
           disabled={submitting}
-          className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm transition disabled:opacity-50"
+          className="w-full py-3 rounded-xl bg-[#14181F] hover:bg-[#252B37] text-white font-semibold text-sm transition disabled:opacity-50"
         >
           {submitting ? 'Đang lưu...' : editingTx ? 'Lưu thay đổi' : 'Lưu giao dịch'}
         </button>

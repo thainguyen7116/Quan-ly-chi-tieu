@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, Loader2, Wallet } from 'lucide-react'
+import { Eye, EyeSlash, CircleNotch } from '@phosphor-icons/react'
 import toast from 'react-hot-toast'
 import { useAuth } from '../context/AuthContext'
+import AuthShell from '../components/AuthShell'
 
 export default function Login() {
   const { user, login } = useAuth()
@@ -20,7 +21,7 @@ export default function Login() {
     setSubmitting(true)
     try {
       await login(email, password)
-      toast.success('Đăng nhập thành công!')
+      toast.success('Đăng nhập thành công')
       navigate('/', { replace: true })
     } catch (err) {
       toast.error(err.response?.data?.message || 'Đăng nhập thất bại')
@@ -30,73 +31,71 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 py-10 bg-slate-50">
-      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
-        <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-12 h-12 rounded-xl bg-teal-600 text-white flex items-center justify-center mb-3">
-            <Wallet className="w-6 h-6" />
-          </div>
-          <h1 className="text-2xl font-bold text-[#0F2942]">Quản Lý Chi Tiêu</h1>
-          <p className="text-sm text-slate-500 mt-1">Đăng nhập để theo dõi thu chi hàng ngày</p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Email</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-            />
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-sm font-medium text-slate-700">Mật khẩu</label>
-              <Link
-                to="/forgot-password"
-                className="text-xs font-medium text-teal-600 hover:text-teal-700 hover:underline"
-              >
-                Quên mật khẩu?
-              </Link>
-            </div>
-            <div className="relative">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full h-11 px-3.5 pr-11 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-              >
-                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-              </button>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full h-11 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
-          >
-            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-            {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
-          </button>
-        </form>
-
-        <p className="text-center text-sm text-slate-600 mt-6">
+    <AuthShell
+      title="Đăng nhập"
+      subtitle="Tiếp tục quản lý sổ thu chi của bạn"
+      footer={
+        <p className="text-center text-sm text-stone-600">
           Chưa có tài khoản?{' '}
-          <Link to="/register" className="font-semibold text-teal-600 hover:underline">
-            Đăng ký ngay
+          <Link to="/register" className="font-semibold text-[#146C43] hover:underline">
+            Tạo tài khoản
           </Link>
         </p>
-      </div>
-    </div>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="block text-xs font-semibold text-stone-600 uppercase tracking-wide mb-1.5">
+            Email
+          </label>
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="w-full h-11 px-3.5 rounded-xl border border-stone-200 bg-stone-50/50 text-sm text-[#14181F] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#14181F]/10 focus:border-[#14181F] transition"
+          />
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="block text-xs font-semibold text-stone-600 uppercase tracking-wide">
+              Mật khẩu
+            </label>
+            <Link
+              to="/forgot-password"
+              className="text-xs font-medium text-[#146C43] hover:underline"
+            >
+              Quên mật khẩu?
+            </Link>
+          </div>
+          <div className="relative">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full h-11 px-3.5 pr-11 rounded-xl border border-stone-200 bg-stone-50/50 text-sm text-[#14181F] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#14181F]/10 focus:border-[#14181F] transition"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700"
+            >
+              {showPassword ? <EyeSlash className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full h-11 rounded-xl bg-[#14181F] hover:bg-[#252B37] disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition"
+        >
+          {submitting && <CircleNotch className="w-4 h-4 animate-spin" />}
+          {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
+        </button>
+      </form>
+    </AuthShell>
   )
 }

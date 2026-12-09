@@ -7,7 +7,7 @@ import {
 import { budgetService } from '../services/budgetService'
 import { categoryService } from '../services/categoryService'
 import { formatVND } from '../utils/format'
-import { CategoryIcon } from '../utils/categoryIcons'
+import { CategoryBadge } from '../utils/categoryIcons'
 import BudgetModal from '../components/BudgetModal'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import EmptyState from '../components/ui/EmptyState'
@@ -106,7 +106,7 @@ export default function Budgets() {
 
           <button
             onClick={handleOpenAdd}
-            className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold flex items-center gap-1.5 transition"
+            className="px-4 py-2 rounded-xl bg-[#14181F] hover:bg-[#252B37] text-white text-sm font-semibold flex items-center gap-1.5 transition"
           >
             <Plus className="w-4 h-4" />
             <span className="hidden sm:inline">Đặt ngân sách</span>
@@ -175,14 +175,9 @@ export default function Budgets() {
               <div key={b.id} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0"
-                      style={{ backgroundColor: b.category_color || '#64748B' }}
-                    >
-                      <CategoryIcon name={b.category_icon} className="w-5 h-5" />
-                    </div>
+                    <CategoryBadge icon={b.category_icon} color={b.category_color} size="lg" />
                     <div className="min-w-0">
-                      <h3 className="font-semibold text-slate-800 truncate">{b.category_name}</h3>
+                      <h3 className="font-semibold text-[#14181F] leading-snug break-words">{b.category_name}</h3>
                       <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold ${style.badge}`}>
                         {style.label} ({b.percentage}%)
                       </span>

@@ -234,7 +234,7 @@ export default function Settings() {
             onClick={handleToggleHideBalance}
             disabled={savingPrefs}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition cursor-pointer ${
-              hideBalance ? 'bg-teal-600' : 'bg-slate-200'
+              hideBalance ? 'bg-[#146C43]' : 'bg-stone-200'
             }`}
             aria-label="Bật tắt chế độ ẩn số dư"
           >
@@ -284,7 +284,7 @@ export default function Settings() {
           type="button"
           onClick={() => handleSavePreferences()}
           disabled={savingPrefs}
-          className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition disabled:opacity-50"
+          className="px-5 py-2.5 rounded-xl bg-[#14181F] hover:bg-[#252B37] text-white text-sm font-semibold transition disabled:opacity-50"
         >
           {savingPrefs ? 'Đang lưu...' : 'Lưu tùy chọn'}
         </button>
@@ -324,7 +324,7 @@ export default function Settings() {
           <button
             type="submit"
             disabled={savingProfile}
-            className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition disabled:opacity-50"
+            className="px-5 py-2.5 rounded-xl bg-[#14181F] hover:bg-[#252B37] text-white text-sm font-semibold transition disabled:opacity-50"
           >
             {savingProfile ? 'Đang lưu...' : 'Lưu thay đổi'}
           </button>

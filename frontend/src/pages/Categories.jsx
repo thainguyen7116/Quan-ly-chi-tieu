@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Plus, Pencil, Trash2, ArrowLeft } from 'lucide-react'
 import { categoryService } from '../services/categoryService'
-import { CategoryIcon } from '../utils/categoryIcons'
+import { CategoryBadge } from '../utils/categoryIcons'
 import CategoryModal from '../components/CategoryModal'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 
@@ -62,7 +62,7 @@ export default function Categories() {
             setEditingCategory(null)
             setIsCatModalOpen(true)
           }}
-          className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold flex items-center gap-1.5 transition"
+          className="px-4 py-2 rounded-xl bg-[#14181F] hover:bg-[#252B37] text-white text-sm font-semibold flex items-center gap-1.5 transition"
         >
           <Plus className="w-4 h-4" />
           Thêm danh mục riêng
@@ -93,17 +93,12 @@ export default function Categories() {
           {filteredCategories.map((cat) => (
             <div key={cat.id} className="py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0"
-                  style={{ backgroundColor: cat.color || '#64748B' }}
-                >
-                  <CategoryIcon name={cat.icon} className="w-4 h-4" />
-                </div>
+                <CategoryBadge icon={cat.icon} color={cat.color} size="md" />
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-800 leading-snug break-words">
+                  <p className="text-sm font-semibold text-[#14181F] leading-snug break-words">
                     {cat.name}
                   </p>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-stone-400">
                     {cat.is_default ? 'Mặc định' : 'Tự tạo'}
                   </p>
                 </div>

@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import Modal from './ui/Modal'
 import CurrencyInput from './ui/CurrencyInput'
-import { CategoryIcon } from '../utils/categoryIcons'
+import { CategoryBadge } from '../utils/categoryIcons'
 import { budgetService } from '../services/budgetService'
 
 export default function BudgetModal({
@@ -20,9 +20,13 @@ export default function BudgetModal({
   const [submitting, setSubmitting] = useState(false)
 
   // Khi tạo mới chỉ hiển thị những danh mục chi tiêu chưa đặt ngân sách trong tháng
-  const availableCategories = editingBudget
-    ? expenseCategories
-    : expenseCategories.filter((c) => !existingCategoryIds.includes(c.id))
+  const availableCategories = useMemo(
+    () =>
+      editingBudget
+        ? expenseCategories
+        : expenseCategories.filter((c) => !existingCategoryIds.includes(c.id)),
+    [editingBudget, expenseCategories, existingCategoryIds]
+  )
 
   useEffect(() => {
     if (!isOpen) return
@@ -33,7 +37,7 @@ export default function BudgetModal({
       setCategoryId(availableCategories[0]?.id || '')
       setAmountLimit('')
     }
-  }, [isOpen, editingBudget])
+  }, [isOpen, editingBudget, availableCategories])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -91,7 +95,7 @@ export default function BudgetModal({
                 Tất cả danh mục chi tiêu đã được đặt ngân sách trong tháng này.
               </p>
             ) : (
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1">
+              <div className="grid grid-cols-3 gap-2">
                 {availableCategories.map((cat) => {
                   const selected = Number(categoryId) === cat.id
                   return (
@@ -99,19 +103,16 @@ export default function BudgetModal({
                       key={cat.id}
                       type="button"
                       onClick={() => setCategoryId(cat.id)}
-                      className={`flex flex-col items-center p-2 rounded-xl border text-center transition ${
+                      className={`flex flex-col items-center justify-center px-2 py-2.5 rounded-xl border text-center transition ${
                         selected
-                          ? 'border-teal-600 bg-teal-50 text-teal-700'
-                          : 'border-slate-200 hover:bg-slate-50 text-slate-600'
+                          ? 'border-[#14181F] bg-stone-100/80 text-[#14181F]'
+                          : 'border-stone-200 hover:bg-stone-50 text-stone-700'
                       }`}
                     >
-                      <div
-                        className="w-8 h-8 rounded-full flex items-center justify-center text-white mb-1"
-                        style={{ backgroundColor: cat.color }}
-                      >
-                        <CategoryIcon name={cat.icon} className="w-4 h-4" />
+                      <div className="mb-1.5">
+                        <CategoryBadge icon={cat.icon} color={cat.color} size="sm" />
                       </div>
-                      <span className="text-[11px] font-medium leading-tight line-clamp-1">{cat.name}</span>
+                      <span className="text-xs font-medium leading-snug break-words">{cat.name}</span>
                     </button>
                   )
                 })}
@@ -123,7 +124,7 @@ export default function BudgetModal({
         <button
           type="submit"
           disabled={submitting || (!editingBudget && availableCategories.length === 0)}
-          className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm transition disabled:opacity-50"
+          className="w-full py-3 rounded-xl bg-[#14181F] hover:bg-[#252B37] text-white font-semibold text-sm transition disabled:opacity-50"
         >
           {submitting ? 'Đang lưu...' : editingBudget ? 'Lưu thay đổi' : 'Lưu ngân sách'}
         </button>

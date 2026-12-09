@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Plus, ArrowLeftRight, Pencil, Trash2, Banknote, Landmark, Smartphone } from 'lucide-react'
+import { Plus, ArrowsLeftRight, PencilSimple, Trash, Money, Bank, DeviceMobile } from '@phosphor-icons/react'
 import { useAuth } from '../context/AuthContext'
 import { walletService } from '../services/walletService'
 import { formatVND } from '../utils/format'
@@ -11,9 +11,9 @@ import ConfirmDialog from '../components/ui/ConfirmDialog'
 import Skeleton from '../components/ui/Skeleton'
 
 const TYPE_META = {
-  cash: { label: 'Tiền mặt', icon: Banknote },
-  bank: { label: 'Ngân hàng', icon: Landmark },
-  ewallet: { label: 'Ví điện tử', icon: Smartphone },
+  cash: { label: 'Tiền mặt', icon: Money },
+  bank: { label: 'Ngân hàng', icon: Bank },
+  ewallet: { label: 'Ví điện tử', icon: DeviceMobile },
 }
 
 export default function Wallets() {
@@ -82,26 +82,26 @@ export default function Wallets() {
           {wallets.length >= 2 && (
             <button
               onClick={() => setIsTransferOpen(true)}
-              className="px-4 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-sm font-semibold flex items-center gap-2 transition"
+              className="px-4 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#14181F] text-sm font-semibold flex items-center gap-2 transition"
             >
-              <ArrowLeftRight className="w-4 h-4" />
+              <ArrowsLeftRight className="w-4 h-4 text-blue-700" weight="duotone" />
               Chuyển tiền
             </button>
           )}
           <button
             onClick={handleOpenAdd}
-            className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold flex items-center gap-2 transition"
+            className="px-4 py-2 rounded-xl bg-[#14181F] hover:bg-[#252B37] text-white text-sm font-semibold flex items-center gap-2 transition"
           >
-            <Plus className="w-4 h-4" />
-            Thêm ví mới
+            <Plus className="w-4 h-4" weight="bold" />
+            Thêm ví
           </button>
         </div>
       </div>
 
       {/* Thẻ Tổng tài sản */}
-      <div className="bg-gradient-to-r from-teal-700 to-teal-600 text-white p-6 rounded-2xl shadow-sm">
-        <p className="text-sm text-teal-100">Tổng tài sản hiện có ({wallets.length} ví)</p>
-        <p className="text-3xl font-bold mt-1 tabular-nums">
+      <div className="bg-[#14181F] text-white p-6 rounded-2xl">
+        <p className="text-xs uppercase tracking-wide text-stone-400">Tổng tài sản ({wallets.length} ví)</p>
+        <p className="text-3xl font-bold mt-1.5 tabular-nums tracking-tight">
           {hideBalance ? '•••••• đ' : formatVND(totalBalance)}
         </p>
       </div>
@@ -114,39 +114,40 @@ export default function Wallets() {
           {wallets.map((w) => {
             const meta = TYPE_META[w.type] || TYPE_META.cash
             const Icon = meta.icon
+            const accent = w.color || '#146C43'
             return (
               <div
                 key={w.id}
-                className="bg-white p-5 rounded-2xl border border-slate-200 flex flex-col justify-between hover:shadow-sm transition"
+                className="bg-white p-5 rounded-2xl border border-stone-200/80 flex flex-col justify-between hover:border-stone-300 transition"
               >
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-3">
                     <div
-                      className="w-11 h-11 rounded-xl flex items-center justify-center text-white shrink-0"
-                      style={{ backgroundColor: w.color || '#0D9488' }}
+                      className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${accent}1A`, color: accent }}
                     >
-                      <Icon className="w-5 h-5" />
+                      <Icon className="w-5 h-5" weight="duotone" />
                     </div>
                     <div>
-                      <h3 className="font-semibold text-slate-800">{w.name}</h3>
-                      <span className="text-xs text-slate-400">{meta.label}</span>
+                      <h3 className="font-semibold text-[#14181F]">{w.name}</h3>
+                      <span className="text-xs text-stone-400">{meta.label}</span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => handleOpenEdit(w)}
-                      className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg"
+                      className="p-1.5 text-stone-400 hover:text-[#14181F] hover:bg-stone-100 rounded-lg"
                       title="Sửa ví"
                     >
-                      <Pencil className="w-4 h-4" />
+                      <PencilSimple className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => setDeletingWallet(w)}
-                      className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
+                      className="p-1.5 text-stone-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
                       title="Xóa ví"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash className="w-4 h-4" />
                     </button>
                   </div>
                 </div>

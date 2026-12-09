@@ -3,14 +3,14 @@ import { Link, useOutletContext } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   ReceiptText, Trash2, Pencil, ChevronLeft, ChevronRight,
-  Search, SlidersHorizontal, X, Calendar, ArrowLeftRight, Tags, Download,
+  Search, SlidersHorizontal, X, Calendar, Tags, Download,
 } from 'lucide-react'
 import { transactionService } from '../services/transactionService'
 import { walletService } from '../services/walletService'
 import { categoryService } from '../services/categoryService'
 import { useDebounce } from '../hooks/useDebounce'
 import { formatVND, formatDateHeader } from '../utils/format'
-import { CategoryIcon } from '../utils/categoryIcons'
+import { CategoryBadge } from '../utils/categoryIcons'
 import Skeleton from '../components/ui/Skeleton'
 import EmptyState from '../components/ui/EmptyState'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
@@ -383,24 +383,20 @@ export default function Transactions() {
                   return (
                     <div
                       key={tx.id}
-                      className="px-4 py-3 flex items-start sm:items-center gap-3 hover:bg-slate-50 transition"
+                      className="px-4 py-3 flex items-start sm:items-center gap-3 hover:bg-stone-50/70 transition"
                     >
-                      <div
-                        className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0"
-                        style={{ backgroundColor: isTransfer ? '#2563EB' : tx.category_color || '#64748B' }}
-                      >
-                        {isTransfer ? (
-                          <ArrowLeftRight className="w-5 h-5" />
-                        ) : (
-                          <CategoryIcon name={tx.category_icon} className="w-5 h-5" />
-                        )}
-                      </div>
+                      <CategoryBadge
+                        icon={tx.category_icon}
+                        color={tx.category_color}
+                        size="lg"
+                        isTransfer={isTransfer}
+                      />
 
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-slate-800 leading-snug break-words">
+                        <p className="text-sm font-semibold text-[#14181F] leading-snug break-words">
                           {isTransfer ? 'Chuyển tiền giữa các ví' : tx.category_name || 'Chưa phân loại'}
                         </p>
-                        <p className="text-xs text-slate-500 leading-snug break-words mt-0.5">
+                        <p className="text-xs text-stone-500 leading-snug break-words mt-0.5">
                           {tx.wallet_name}{tx.note ? ` • ${tx.note}` : ''}
                         </p>
                       </div>
@@ -409,10 +405,10 @@ export default function Transactions() {
                         <p
                           className={`text-sm font-bold tabular-nums ${
                             isTransfer
-                              ? 'text-blue-600'
+                              ? 'text-blue-700'
                               : tx.type === 'income'
-                              ? 'text-green-600'
-                              : 'text-red-600'
+                              ? 'text-[#146C43]'
+                              : 'text-rose-600'
                           }`}
                         >
                           {isTransfer ? '' : tx.type === 'income' ? '+' : '-'}

@@ -137,7 +137,7 @@ export default function CategoryModal({ isOpen, onClose, editingCategory, onSucc
         <button
           type="submit"
           disabled={submitting}
-          className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm transition disabled:opacity-50"
+          className="w-full py-3 rounded-xl bg-[#14181F] hover:bg-[#252B37] text-white font-semibold text-sm transition disabled:opacity-50"
         >
           {submitting ? 'Đang lưu...' : editingCategory ? 'Lưu thay đổi' : 'Tạo danh mục'}
         </button>
