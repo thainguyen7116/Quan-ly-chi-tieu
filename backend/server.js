@@ -1,3 +1,4 @@
+const budgetRoutes = require('./routes/budgets')
 const dashboardRoutes = require('./routes/dashboard')
 const walletRoutes = require('./routes/wallets')
 const categoryRoutes = require('./routes/categories')
