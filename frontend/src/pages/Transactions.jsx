@@ -1,9 +1,9 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { Link, useOutletContext } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   ReceiptText, Trash2, Pencil, ChevronLeft, ChevronRight,
-  Search, SlidersHorizontal, X, Calendar, ArrowLeftRight,
+  Search, SlidersHorizontal, X, Calendar, ArrowLeftRight, Tags, Download,
 } from 'lucide-react'
 import { transactionService } from '../services/transactionService'
 import { walletService } from '../services/walletService'
@@ -150,24 +150,59 @@ export default function Transactions() {
     }
   }
 
+  const handleExportMonthCsv = async () => {
+    try {
+      const res = await transactionService.exportFile({ format: 'csv', month, year })
+      const url = window.URL.createObjectURL(res.data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `so-giao-dich-${year}-${String(month).padStart(2, '0')}.csv`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+      toast.success('Đã xuất file CSV')
+    } catch {
+      toast.error('Không xuất được file CSV')
+    }
+  }
+
   return (
     <div className="space-y-4">
       {/* Header + Bộ chọn tháng */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-bold text-slate-800">Sổ giao dịch</h2>
-        {!startDate && !endDate && (
-          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
-            <button onClick={() => changeMonth(-1)} className="p-1 hover:bg-slate-100 rounded-lg">
-              <ChevronLeft className="w-4 h-4 text-slate-600" />
-            </button>
-            <span className="text-sm font-semibold text-slate-700 min-w-[100px] text-center">
-              Tháng {month}/{year}
-            </span>
-            <button onClick={() => changeMonth(1)} className="p-1 hover:bg-slate-100 rounded-lg">
-              <ChevronRight className="w-4 h-4 text-slate-600" />
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/categories"
+            className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 transition"
+          >
+            <Tags className="w-3.5 h-3.5 text-teal-600" />
+            Danh mục
+          </Link>
+          <button
+            type="button"
+            onClick={handleExportMonthCsv}
+            className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 transition"
+            title="Xuất CSV tháng đang xem"
+          >
+            <Download className="w-3.5 h-3.5 text-teal-600" />
+            Xuất CSV
+          </button>
+          {!startDate && !endDate && (
+            <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
+              <button onClick={() => changeMonth(-1)} className="p-1 hover:bg-slate-100 rounded-lg">
+                <ChevronLeft className="w-4 h-4 text-slate-600" />
+              </button>
+              <span className="text-sm font-semibold text-slate-700 min-w-[100px] text-center">
+                Tháng {month}/{year}
+              </span>
+              <button onClick={() => changeMonth(1)} className="p-1 hover:bg-slate-100 rounded-lg">
+                <ChevronRight className="w-4 h-4 text-slate-600" />
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Thanh tìm kiếm + Nút bật bộ lọc */}

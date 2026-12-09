@@ -20,6 +20,119 @@ const transactionSchema = z.object({
 
 const getBalanceDelta = (type, amount) => (type === 'income' ? amount : -amount)
 
+function escapeCsvCell(value) {
+  let str = String(value ?? '')
+  // Chống CSV Formula Injection khi mở bằng Excel
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`
+  }
+  return str
+}
+
+// GET /api/transactions/export?format=csv|json&month=&year=
+router.get('/export', (req, res, next) => {
+  try {
+    const { format = 'csv', month, year } = req.query
+
+    if (format === 'json') {
+      const wallets = db
+        .prepare('SELECT id, name, type, balance, icon, color, created_at FROM wallets WHERE user_id = ?')
+        .all(req.user.id)
+      const categories = db
+        .prepare('SELECT id, name, type, icon, color FROM categories WHERE user_id = ? AND is_default = 0')
+        .all(req.user.id)
+      const transactions = db
+        .prepare(
+          `SELECT t.id, t.transaction_date, t.type, t.amount, t.note,
+                  w.name AS wallet_name, w2.name AS to_wallet_name, c.name AS category_name
+           FROM transactions t
+           JOIN wallets w ON t.wallet_id = w.id
+           LEFT JOIN wallets w2 ON t.to_wallet_id = w2.id
+           LEFT JOIN categories c ON t.category_id = c.id
+           WHERE t.user_id = ?
+           ORDER BY t.transaction_date DESC, t.id DESC`
+        )
+        .all(req.user.id)
+      const budgets = db
+        .prepare(
+          `SELECT b.month, b.year, b.amount_limit, c.name AS category_name
+           FROM budgets b
+           JOIN categories c ON b.category_id = c.id
+           WHERE b.user_id = ?
+           ORDER BY b.year DESC, b.month DESC`
+        )
+        .all(req.user.id)
+
+      const backup = {
+        exported_at: new Date().toISOString(),
+        wallets,
+        custom_categories: categories,
+        transactions,
+        budgets,
+      }
+
+      const fileDate = new Date().toISOString().slice(0, 10)
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.setHeader('Content-Disposition', `attachment; filename="sao-luu-chi-tieu-${fileDate}.json"`)
+      return res.send(JSON.stringify(backup, null, 2))
+    }
+
+    const whereClauses = ['t.user_id = ?']
+    const params = [req.user.id]
+    let suffix = 'tat-ca'
+
+    if (month && year) {
+      const monthStr = String(month).padStart(2, '0')
+      whereClauses.push("strftime('%Y-%m', t.transaction_date) = ?")
+      params.push(`${year}-${monthStr}`)
+      suffix = `${year}-${monthStr}`
+    }
+
+    const rows = db
+      .prepare(
+        `SELECT t.transaction_date, t.type, t.amount, t.note,
+                w.name AS wallet_name, w2.name AS to_wallet_name, c.name AS category_name
+         FROM transactions t
+         JOIN wallets w ON t.wallet_id = w.id
+         LEFT JOIN wallets w2 ON t.to_wallet_id = w2.id
+         LEFT JOIN categories c ON t.category_id = c.id
+         WHERE ${whereClauses.join(' AND ')}
+         ORDER BY t.transaction_date DESC, t.id DESC`
+      )
+      .all(...params)
+
+    const typeLabel = { expense: 'Chi tiêu', income: 'Thu nhập', transfer: 'Chuyển ví' }
+    const header = ['Ngày', 'Loại', 'Danh mục', 'Ví nguồn', 'Ví đích', 'Số tiền (VND)', 'Ghi chú']
+    const lines = [
+      header.map(escapeCsvCell).join(','),
+      ...rows.map((r) =>
+        [
+          r.transaction_date,
+          typeLabel[r.type] || r.type,
+          r.type === 'transfer' ? 'Chuyển ví' : r.category_name || 'Chưa phân loại',
+          r.wallet_name || '',
+          r.to_wallet_name || '',
+          r.amount,
+          r.note || '',
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      ),
+    ]
+
+    // Thêm UTF-8 BOM để Excel trên Windows hiển thị chuẩn tiếng Việt có dấu
+    const csvContent = '\uFEFF' + lines.join('\r\n')
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="so-giao-dich-${suffix}.csv"`)
+    res.send(csvContent)
+  } catch (err) {
+    next(err)
+  }
+})
+
 // GET /api/transactions - Lọc nâng cao + Tìm kiếm + Phân trang
 router.get('/', (req, res, next) => {
   try {

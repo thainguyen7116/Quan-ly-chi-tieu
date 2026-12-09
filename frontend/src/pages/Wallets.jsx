@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Plus, ArrowLeftRight, Pencil, Trash2, Banknote, Landmark, Smartphone } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
 import { walletService } from '../services/walletService'
 import { formatVND } from '../utils/format'
 import WalletModal from '../components/WalletModal'
@@ -16,7 +17,9 @@ const TYPE_META = {
 }
 
 export default function Wallets() {
+  const { user } = useAuth()
   const { refreshKey, triggerRefresh } = useOutletContext()
+  const hideBalance = Boolean(user?.hide_balance)
 
   const [wallets, setWallets] = useState([])
   const [totalBalance, setTotalBalance] = useState(0)
@@ -98,7 +101,9 @@ export default function Wallets() {
       {/* Thẻ Tổng tài sản */}
       <div className="bg-gradient-to-r from-teal-700 to-teal-600 text-white p-6 rounded-2xl shadow-sm">
         <p className="text-sm text-teal-100">Tổng tài sản hiện có ({wallets.length} ví)</p>
-        <p className="text-3xl font-bold mt-1 tabular-nums">{formatVND(totalBalance)}</p>
+        <p className="text-3xl font-bold mt-1 tabular-nums">
+          {hideBalance ? '•••••• đ' : formatVND(totalBalance)}
+        </p>
       </div>
 
       {/* Danh sách thẻ ví */}
@@ -150,10 +155,10 @@ export default function Wallets() {
                   <p className="text-xs text-slate-400">Số dư hiện tại</p>
                   <p
                     className={`text-xl font-bold mt-0.5 tabular-nums ${
-                      w.balance < 0 ? 'text-red-600' : 'text-slate-800'
+                      !hideBalance && w.balance < 0 ? 'text-red-600' : 'text-slate-800'
                     }`}
                   >
-                    {formatVND(w.balance)}
+                    {hideBalance ? '•••••• đ' : formatVND(w.balance)}
                   </p>
                 </div>
               </div>

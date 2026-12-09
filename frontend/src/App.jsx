@@ -5,10 +5,13 @@ import ProtectedRoute from './components/ProtectedRoute'
 import AppLayout from './components/AppLayout'
 import Login from './pages/Login'
 import Register from './pages/Register'
+import ForgotPassword from './pages/ForgotPassword'
+import ResetPassword from './pages/ResetPassword'
 import Dashboard from './pages/Dashboard'
 import Transactions from './pages/Transactions'
 import Wallets from './pages/Wallets'
 import Budgets from './pages/Budgets'
+import Categories from './pages/Categories'
 import Settings from './pages/Settings'
 
 export default function App() {
@@ -19,6 +22,8 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
 
           <Route element={<ProtectedRoute />}>
             <Route element={<AppLayout />}>
@@ -26,6 +31,7 @@ export default function App() {
               <Route path="/transactions" element={<Transactions />} />
               <Route path="/wallets" element={<Wallets />} />
               <Route path="/budgets" element={<Budgets />} />
+              <Route path="/categories" element={<Categories />} />
               <Route path="/settings" element={<Settings />} />
             </Route>
           </Route>

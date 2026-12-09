@@ -27,6 +27,8 @@ db.exec(`
     email TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
     currency TEXT DEFAULT 'VND',
+    cycle_start_day INTEGER NOT NULL DEFAULT 1,
+    hide_balance INTEGER NOT NULL DEFAULT 0,
     token_version INTEGER NOT NULL DEFAULT 0,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
   )
@@ -97,6 +99,24 @@ db.exec(`
   )
 `)
 
+// 6. Bảng password_reset_tokens (cho luồng Quên mật khẩu)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    token_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  )
+`)
+
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_password_reset_token_hash
+  ON password_reset_tokens(token_hash)
+`)
+
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_transactions_user_date
   ON transactions(user_id, transaction_date DESC)
@@ -111,6 +131,8 @@ function ensureColumn(table, column, definition) {
 }
 
 ensureColumn('users', 'token_version', 'INTEGER NOT NULL DEFAULT 0')
+ensureColumn('users', 'cycle_start_day', 'INTEGER NOT NULL DEFAULT 1')
+ensureColumn('users', 'hide_balance', 'INTEGER NOT NULL DEFAULT 0')
 ensureColumn('transactions', 'to_wallet_id', 'INTEGER REFERENCES wallets(id) ON DELETE RESTRICT')
 
 // Danh mục mặc định (chỉnh tên danh mục tại đây)

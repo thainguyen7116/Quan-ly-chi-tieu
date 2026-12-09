@@ -1,11 +1,32 @@
 import { useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
 import {
-  Wallet, TrendingUp, TrendingDown, ChevronLeft, ChevronRight, ArrowRight, ArrowLeftRight,
+  PieChart,
+  Pie,
+  Cell,
+  Tooltip,
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Legend,
+} from 'recharts'
+import {
+  Wallet,
+  TrendingUp,
+  TrendingDown,
+  ChevronLeft,
+  ChevronRight,
+  ArrowRight,
+  ArrowLeftRight,
+  Eye,
+  EyeOff,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { authService } from '../services/authService'
 import { dashboardService } from '../services/dashboardService'
 import { formatVND } from '../utils/format'
 import { CategoryIcon } from '../utils/categoryIcons'
@@ -17,8 +38,14 @@ const formatShortDate = (isoDate) => {
   return `${d}/${m}`
 }
 
+const formatCompactAxis = (val) => {
+  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(val % 1_000_000 === 0 ? 0 : 1)}tr`
+  if (val >= 1_000) return `${Math.round(val / 1_000)}k`
+  return `${val}`
+}
+
 export default function Dashboard() {
-  const { user } = useAuth()
+  const { user, updateUser } = useAuth()
   const { openAddModal, refreshKey } = useOutletContext()
 
   const now = new Date()
@@ -26,13 +53,20 @@ export default function Dashboard() {
   const [year, setYear] = useState(now.getFullYear())
 
   const [data, setData] = useState(null)
+  const [trends, setTrends] = useState([])
   const [loading, setLoading] = useState(true)
+
+  const hideBalance = Boolean(user?.hide_balance)
+  const displayMoney = (amount, prefix = '') =>
+    hideBalance ? '•••••• đ' : `${prefix}${formatVND(amount)}`
 
   useEffect(() => {
     setLoading(true)
-    dashboardService
-      .getSummary(month, year)
-      .then((res) => setData(res))
+    Promise.all([dashboardService.getSummary(month, year), dashboardService.getTrends(6)])
+      .then(([summaryRes, trendRes]) => {
+        setData(summaryRes)
+        setTrends(trendRes)
+      })
       .catch(() => toast.error('Không tải được dữ liệu tổng quan'))
       .finally(() => setLoading(false))
   }, [month, year, refreshKey])
@@ -46,10 +80,25 @@ export default function Dashboard() {
     setYear(y)
   }
 
+  const handleTogglePrivacy = async (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const nextValue = !hideBalance
+    updateUser({ hide_balance: nextValue })
+    try {
+      await authService.updatePreferences({ hide_balance: nextValue })
+    } catch {
+      updateUser({ hide_balance: !nextValue })
+      toast.error('Không cập nhật được chế độ ẩn số dư')
+    }
+  }
+
   const kpi = data?.kpi || { totalBalance: 0, totalIncome: 0, totalExpense: 0 }
+  const netCashflow = kpi.totalIncome - kpi.totalExpense
   const expenseByCategory = data?.expenseByCategory || []
   const recentTransactions = data?.recentTransactions || []
   const topBudgets = data?.topBudgets || []
+  const hasTrendData = trends.some((t) => t.income > 0 || t.expense > 0)
 
   return (
     <div className="space-y-6">
@@ -57,19 +106,41 @@ export default function Dashboard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-800">Xin chào, {user?.full_name}</h2>
-          <p className="text-xs text-slate-500 mt-0.5">Tổng quan tình hình thu chi của bạn</p>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Tổng quan thu chi tháng {month}/{year}
+            {!hideBalance && (kpi.totalIncome > 0 || kpi.totalExpense > 0) && (
+              <>
+                {' • Chênh lệch: '}
+                <strong className={netCashflow >= 0 ? 'text-teal-700' : 'text-red-600'}>
+                  {netCashflow >= 0 ? '+' : ''}
+                  {formatVND(netCashflow)}
+                </strong>
+              </>
+            )}
+          </p>
         </div>
 
-        <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
-          <button onClick={() => changeMonth(-1)} className="p-1 hover:bg-slate-100 rounded-lg">
-            <ChevronLeft className="w-4 h-4 text-slate-600" />
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleTogglePrivacy}
+            title={hideBalance ? 'Hiện số dư' : 'Ẩn số dư'}
+            className="p-2 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-teal-600 hover:bg-slate-50 transition"
+          >
+            {hideBalance ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
           </button>
-          <span className="text-sm font-semibold text-slate-700 min-w-[100px] text-center">
-            Tháng {month}/{year}
-          </span>
-          <button onClick={() => changeMonth(1)} className="p-1 hover:bg-slate-100 rounded-lg">
-            <ChevronRight className="w-4 h-4 text-slate-600" />
-          </button>
+
+          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
+            <button onClick={() => changeMonth(-1)} className="p-1 hover:bg-slate-100 rounded-lg">
+              <ChevronLeft className="w-4 h-4 text-slate-600" />
+            </button>
+            <span className="text-sm font-semibold text-slate-700 min-w-[100px] text-center">
+              Tháng {month}/{year}
+            </span>
+            <button onClick={() => changeMonth(1)} className="p-1 hover:bg-slate-100 rounded-lg">
+              <ChevronRight className="w-4 h-4 text-slate-600" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -86,7 +157,7 @@ export default function Dashboard() {
             </div>
           </div>
           <p className="text-2xl font-bold text-slate-800 mt-3 tabular-nums">
-            {formatVND(kpi.totalBalance)}
+            {displayMoney(kpi.totalBalance)}
           </p>
           <p className="text-[11px] text-teal-600 font-medium mt-1">Xem & quản lý ví →</p>
         </Link>
@@ -99,7 +170,7 @@ export default function Dashboard() {
             </div>
           </div>
           <p className="text-2xl font-bold text-green-600 mt-3 tabular-nums">
-            +{formatVND(kpi.totalIncome)}
+            {displayMoney(kpi.totalIncome, '+')}
           </p>
         </div>
 
@@ -111,7 +182,7 @@ export default function Dashboard() {
             </div>
           </div>
           <p className="text-2xl font-bold text-red-600 mt-3 tabular-nums">
-            -{formatVND(kpi.totalExpense)}
+            {displayMoney(kpi.totalExpense, '-')}
           </p>
         </div>
       </div>
@@ -150,7 +221,7 @@ export default function Dashboard() {
                             <Cell key={idx} fill={entry.color} />
                           ))}
                         </Pie>
-                        <Tooltip formatter={(val) => formatVND(val)} />
+                        <Tooltip formatter={(val) => (hideBalance ? '•••••• đ' : formatVND(val))} />
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
@@ -167,7 +238,7 @@ export default function Dashboard() {
                           <span className="text-slate-400">({item.percentage}%)</span>
                         </div>
                         <span className="font-semibold text-slate-800 tabular-nums shrink-0 ml-2">
-                          {formatVND(item.value)}
+                          {displayMoney(item.value)}
                         </span>
                       </div>
                     ))}
@@ -234,8 +305,7 @@ export default function Dashboard() {
                               : 'text-red-600'
                           }`}
                         >
-                          {isTransfer ? '' : tx.type === 'income' ? '+' : '-'}
-                          {formatVND(tx.amount)}
+                          {displayMoney(tx.amount, isTransfer ? '' : tx.type === 'income' ? '+' : '-')}
                         </span>
                       </div>
                     )
@@ -243,6 +313,55 @@ export default function Dashboard() {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* Biểu đồ Xu hướng Thu - Chi 6 tháng gần nhất */}
+          <div className="bg-white p-5 rounded-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="text-base font-semibold text-slate-800">
+                  Xu hướng Thu – Chi 6 tháng gần nhất
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  So sánh tổng thu nhập và chi tiêu qua từng tháng
+                </p>
+              </div>
+            </div>
+
+            {!hasTrendData ? (
+              <div className="py-10 text-center text-sm text-slate-400">
+                Chưa có đủ dữ liệu thu chi trong 6 tháng gần đây để vẽ biểu đồ xu hướng
+              </div>
+            ) : (
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={trends} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                    <YAxis
+                      tickFormatter={(v) => (hideBalance ? '••' : formatCompactAxis(v))}
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={48}
+                    />
+                    <Tooltip
+                      formatter={(val, name) => [
+                        hideBalance ? '•••••• đ' : formatVND(val),
+                        name === 'income' ? 'Thu nhập' : 'Chi tiêu',
+                      ]}
+                      contentStyle={{ borderRadius: '12px', borderColor: '#E2E8F0', fontSize: '12px' }}
+                    />
+                    <Legend
+                      formatter={(val) => (val === 'income' ? 'Thu nhập' : 'Chi tiêu')}
+                      wrapperStyle={{ fontSize: '12px' }}
+                    />
+                    <Bar dataKey="income" fill="#16A34A" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                    <Bar dataKey="expense" fill="#EF4444" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
 
           {/* Top 3 ngân sách tháng */}
@@ -295,8 +414,8 @@ export default function Dashboard() {
                       </div>
 
                       <div className="flex justify-between text-[11px] text-slate-500 tabular-nums">
-                        <span>{formatVND(b.spent)}</span>
-                        <span>/ {formatVND(b.amount_limit)}</span>
+                        <span>{displayMoney(b.spent)}</span>
+                        <span>/ {displayMoney(b.amount_limit)}</span>
                       </div>
                     </div>
                   )
