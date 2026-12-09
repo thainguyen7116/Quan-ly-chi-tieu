@@ -5,8 +5,12 @@ export const categoryService = {
     const res = await api.get('/categories', { params: type ? { type } : {} })
     return res.data.data
   },
-  create: async (payload) => {
-    const res = await api.post('/categories', payload)
+  create: async (data) => {
+    const res = await api.post('/categories', data)
+    return res.data.data
+  },
+  update: async (id, data) => {
+    const res = await api.put(`/categories/${id}`, data)
     return res.data.data
   },
   remove: async (id) => {
