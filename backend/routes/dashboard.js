@@ -66,6 +66,36 @@ router.get('/summary', (req, res, next) => {
       )
       .all(req.user.id, ym)
 
+    // 5. Top 3 ngân sách đang sử dụng nhiều nhất trong tháng
+    const rawBudgets = db
+      .prepare(
+        `SELECT
+           b.id,
+           b.amount_limit,
+           c.name AS category_name,
+           c.icon AS category_icon,
+           c.color AS category_color,
+           COALESCE(SUM(t.amount), 0) AS spent
+         FROM budgets b
+         JOIN categories c ON b.category_id = c.id
+         LEFT JOIN transactions t
+           ON t.category_id = b.category_id
+           AND t.user_id = b.user_id
+           AND t.type = 'expense'
+           AND strftime('%Y-%m', t.transaction_date) = ?
+         WHERE b.user_id = ? AND b.month = ? AND b.year = ?
+         GROUP BY b.id
+         ORDER BY (CAST(COALESCE(SUM(t.amount), 0) AS REAL) / b.amount_limit) DESC
+         LIMIT 3`
+      )
+      .all(ym, req.user.id, month, year)
+
+    const topBudgets = rawBudgets.map((row) => {
+      const percentage = Math.round((row.spent / row.amount_limit) * 1000) / 10
+      const status = percentage >= 100 ? 'exceeded' : percentage >= 70 ? 'warning' : 'safe'
+      return { ...row, percentage, status }
+    })
+
     res.json({
       success: true,
       data: {
@@ -74,6 +104,7 @@ router.get('/summary', (req, res, next) => {
         kpi: { totalBalance, totalIncome, totalExpense },
         expenseByCategory,
         recentTransactions,
+        topBudgets,
       },
     })
   } catch (err) {
