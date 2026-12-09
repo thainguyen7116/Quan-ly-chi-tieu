@@ -8,12 +8,8 @@ import Register from './pages/Register'
 import Dashboard from './pages/Dashboard'
 import Transactions from './pages/Transactions'
 import Wallets from './pages/Wallets'
-
-const ComingSoon = ({ title }) => (
-  <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-slate-500">
-    Tính năng <strong>{title}</strong> sẽ hoàn thiện ở Sprint tiếp theo.
-  </div>
-)
+import Budgets from './pages/Budgets'
+import Settings from './pages/Settings'
 
 export default function App() {
   return (
@@ -29,8 +25,8 @@ export default function App() {
               <Route path="/" element={<Dashboard />} />
               <Route path="/transactions" element={<Transactions />} />
               <Route path="/wallets" element={<Wallets />} />
-              <Route path="/budgets" element={<ComingSoon title="Ngân sách tháng" />} />
-              <Route path="/settings" element={<ComingSoon title="Cài đặt & Danh mục" />} />
+              <Route path="/budgets" element={<Budgets />} />
+              <Route path="/settings" element={<Settings />} />
             </Route>
           </Route>
 
