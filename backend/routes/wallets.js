@@ -93,9 +93,9 @@ router.post('/transfer', validate(transferSchema), (req, res, next) => {
         : `Chuyển ${fromWallet.name} → ${toWallet.name}`
 
       db.prepare(
-        `INSERT INTO transactions (user_id, wallet_id, category_id, type, amount, note, transaction_date)
-         VALUES (?, ?, NULL, 'transfer', ?, ?, ?)`
-      ).run(req.user.id, fromWallet.id, amount, transferNote, transaction_date)
+        `INSERT INTO transactions (user_id, wallet_id, to_wallet_id, category_id, type, amount, note, transaction_date)
+         VALUES (?, ?, ?, NULL, 'transfer', ?, ?, ?)`
+      ).run(req.user.id, fromWallet.id, toWallet.id, amount, transferNote, transaction_date)
     })
 
     res.status(201).json({ success: true, message: 'Chuyển tiền giữa các ví thành công' })
@@ -153,8 +153,8 @@ router.delete('/:id', (req, res, next) => {
     }
 
     const txCount = db
-      .prepare('SELECT COUNT(*) as count FROM transactions WHERE wallet_id = ? AND user_id = ?')
-      .get(wallet.id, req.user.id).count
+      .prepare('SELECT COUNT(*) as count FROM transactions WHERE (wallet_id = ? OR to_wallet_id = ?) AND user_id = ?')
+      .get(wallet.id, wallet.id, req.user.id).count
     if (txCount > 0) {
       return res.status(400).json({
         success: false,

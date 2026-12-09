@@ -139,8 +139,8 @@ export default function Transactions() {
     if (!deletingTx) return
     setDeleting(true)
     try {
-      await transactionService.remove(deletingTx.id)
-      toast.success('Đã xóa giao dịch và hoàn lại số dư ví')
+      const res = await transactionService.remove(deletingTx.id)
+      toast.success(res.message || 'Đã xóa giao dịch và hoàn lại số dư ví')
       setDeletingTx(null)
       triggerRefresh()
     } catch (err) {
@@ -348,7 +348,7 @@ export default function Transactions() {
                   return (
                     <div
                       key={tx.id}
-                      className="px-4 py-3 flex items-center gap-3 hover:bg-slate-50 transition"
+                      className="px-4 py-3 flex items-start sm:items-center gap-3 hover:bg-slate-50 transition"
                     >
                       <div
                         className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0"
@@ -362,10 +362,10 @@ export default function Transactions() {
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-slate-800 truncate">
+                        <p className="text-sm font-semibold text-slate-800 leading-snug break-words">
                           {isTransfer ? 'Chuyển tiền giữa các ví' : tx.category_name || 'Chưa phân loại'}
                         </p>
-                        <p className="text-xs text-slate-500 truncate">
+                        <p className="text-xs text-slate-500 leading-snug break-words mt-0.5">
                           {tx.wallet_name}{tx.note ? ` • ${tx.note}` : ''}
                         </p>
                       </div>
@@ -385,19 +385,21 @@ export default function Transactions() {
                         </p>
                       </div>
 
-                      {!isTransfer && (
+                      {(!isTransfer || tx.to_wallet_id) && (
                         <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            onClick={() => openEditModal(tx)}
-                            className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg"
-                            title="Sửa"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
+                          {!isTransfer && (
+                            <button
+                              onClick={() => openEditModal(tx)}
+                              className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg"
+                              title="Sửa"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             onClick={() => setDeletingTx(tx)}
                             className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
-                            title="Xóa"
+                            title={isTransfer ? 'Hoàn tác chuyển ví' : 'Xóa'}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -440,8 +442,12 @@ export default function Transactions() {
         onClose={() => setDeletingTx(null)}
         onConfirm={handleConfirmDelete}
         loading={deleting}
-        title="Xóa giao dịch?"
-        message={`Bạn có chắc muốn xóa khoản ${deletingTx?.category_name} (${formatVND(deletingTx?.amount)})? Số dư ví sẽ tự động được hoàn lại.`}
+        title={deletingTx?.type === 'transfer' ? 'Hoàn tác chuyển ví?' : 'Xóa giao dịch?'}
+        message={
+          deletingTx?.type === 'transfer'
+            ? `Bạn có chắc muốn xóa giao dịch chuyển ví (${formatVND(deletingTx?.amount)})? Số dư của cả 2 ví sẽ tự động được hoàn lại.`
+            : `Bạn có chắc muốn xóa khoản ${deletingTx?.category_name} (${formatVND(deletingTx?.amount)})? Số dư ví sẽ tự động được hoàn lại.`
+        }
       />
     </div>
   )

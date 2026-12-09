@@ -3,14 +3,14 @@ import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Plus, Pencil, Trash2, User, Lock, LogOut, Tags } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import api from '../services/api'
+import { authService } from '../services/authService'
 import { categoryService } from '../services/categoryService'
 import { CategoryIcon } from '../utils/categoryIcons'
 import CategoryModal from '../components/CategoryModal'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 
 export default function Settings() {
-  const { user, logout } = useAuth()
+  const { user, logout, updateUser } = useAuth()
   const navigate = useNavigate()
 
   const [activeTab, setActiveTab] = useState('categories') // 'categories' | 'account'
@@ -72,9 +72,9 @@ export default function Settings() {
     }
     setSavingProfile(true)
     try {
-      await api.put('/auth/profile', { full_name: fullName.trim() })
+      const res = await authService.updateProfile({ full_name: fullName.trim() })
+      updateUser(res.data.data)
       toast.success('Đã cập nhật họ tên')
-      window.location.reload() // Làm mới AuthContext để Sidebar/Dashboard hiện tên mới ngay
     } catch (err) {
       toast.error(err.response?.data?.message || 'Cập nhật thất bại')
     } finally {
@@ -92,10 +92,13 @@ export default function Settings() {
     }
     setSavingPassword(true)
     try {
-      await api.put('/auth/password', {
-        currentPassword,
-        newPassword,
+      const res = await authService.changePassword({
+        current_password: currentPassword,
+        new_password: newPassword,
       })
+      if (res.data?.token) {
+        localStorage.setItem('token', res.data.token)
+      }
       toast.success('Đổi mật khẩu thành công')
       setCurrentPassword('')
       setNewPassword('')

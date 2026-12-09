@@ -1,6 +1,10 @@
 node_modules/
 .env
-*.sqlite
+.env.local
+backend/expenses.db
+backend/expenses.db-wal
+backend/expenses.db-shm
 *.db
-*.db-shm
 *.db-wal
+*.db-shm
+frontend/dist/

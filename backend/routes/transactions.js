@@ -60,8 +60,8 @@ router.get('/', (req, res, next) => {
       params.push(type)
     }
     if (walletId) {
-      whereClauses.push('t.wallet_id = ?')
-      params.push(Number(walletId))
+      whereClauses.push('(t.wallet_id = ? OR t.to_wallet_id = ?)')
+      params.push(Number(walletId), Number(walletId))
     }
     if (categoryId) {
       whereClauses.push('t.category_id = ?')
@@ -98,9 +98,11 @@ router.get('/', (req, res, next) => {
       .prepare(
         `SELECT t.*,
                 w.name AS wallet_name, w.type AS wallet_type, w.color AS wallet_color,
+                w2.name AS to_wallet_name,
                 c.name AS category_name, c.icon AS category_icon, c.color AS category_color
          FROM transactions t
          JOIN wallets w ON t.wallet_id = w.id
+         LEFT JOIN wallets w2 ON t.to_wallet_id = w2.id
          LEFT JOIN categories c ON t.category_id = c.id
          WHERE ${whereSQL}
          ORDER BY t.transaction_date DESC, t.id DESC
@@ -135,17 +137,20 @@ router.post('/', validate(transactionSchema), (req, res, next) => {
     const { wallet_id, category_id, type, amount, note, transaction_date } = req.body
 
     const wallet = db
-      .prepare('SELECT id FROM wallets WHERE id = ? AND user_id = ?')
+      .prepare('SELECT id FROM wallets WHERE id = ? AND user_id = ? AND is_archived = 0')
       .get(wallet_id, req.user.id)
     if (!wallet) {
       return res.status(404).json({ success: false, message: 'Ví không tồn tại' })
     }
 
     const category = db
-      .prepare('SELECT id FROM categories WHERE id = ? AND (is_default = 1 OR user_id = ?)')
+      .prepare('SELECT id, type FROM categories WHERE id = ? AND (is_default = 1 OR user_id = ?)')
       .get(category_id, req.user.id)
     if (!category) {
       return res.status(404).json({ success: false, message: 'Danh mục không tồn tại' })
+    }
+    if (category.type !== type) {
+      return res.status(400).json({ success: false, message: 'Danh mục không khớp với loại giao dịch' })
     }
 
     const newTx = runTransaction(() => {
@@ -189,10 +194,20 @@ router.put('/:id', validate(transactionSchema), (req, res, next) => {
     const { wallet_id, category_id, type, amount, note, transaction_date } = req.body
 
     const wallet = db
-      .prepare('SELECT id FROM wallets WHERE id = ? AND user_id = ?')
+      .prepare('SELECT id FROM wallets WHERE id = ? AND user_id = ? AND is_archived = 0')
       .get(wallet_id, req.user.id)
     if (!wallet) {
       return res.status(404).json({ success: false, message: 'Ví không tồn tại' })
+    }
+
+    const category = db
+      .prepare('SELECT id, type FROM categories WHERE id = ? AND (is_default = 1 OR user_id = ?)')
+      .get(category_id, req.user.id)
+    if (!category) {
+      return res.status(404).json({ success: false, message: 'Danh mục không tồn tại' })
+    }
+    if (category.type !== type) {
+      return res.status(400).json({ success: false, message: 'Danh mục không khớp với loại giao dịch' })
     }
 
     const updatedTx = runTransaction(() => {
@@ -236,7 +251,28 @@ router.delete('/:id', (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Không tìm thấy giao dịch' })
     }
     if (oldTx.type === 'transfer') {
-      return res.status(400).json({ success: false, message: 'Không thể xóa giao dịch chuyển ví' })
+      if (!oldTx.to_wallet_id) {
+        return res.status(400).json({
+          success: false,
+          message: 'Giao dịch chuyển ví cũ chưa lưu ví đích nên không thể hoàn tác tự động',
+        })
+      }
+
+      runTransaction(() => {
+        db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
+          oldTx.amount,
+          oldTx.wallet_id,
+          req.user.id
+        )
+        db.prepare('UPDATE wallets SET balance = balance - ? WHERE id = ? AND user_id = ?').run(
+          oldTx.amount,
+          oldTx.to_wallet_id,
+          req.user.id
+        )
+        db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(oldTx.id, req.user.id)
+      })
+
+      return res.json({ success: true, message: 'Đã xóa giao dịch chuyển ví và hoàn lại số dư cả 2 ví' })
     }
 
     runTransaction(() => {

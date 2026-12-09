@@ -1,4 +1,4 @@
-﻿import { createContext, useContext, useState, useEffect } from 'react'
+import { createContext, useContext, useState, useEffect } from 'react'
 import { authService } from '../services/authService'
 
 const AuthContext = createContext(null)
@@ -46,8 +46,12 @@ export function AuthProvider({ children }) {
     setUser(null)
   }
 
+  const updateUser = (nextUser) => {
+    setUser((prev) => (prev ? { ...prev, ...nextUser } : nextUser))
+  }
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   )

@@ -27,6 +27,7 @@ db.exec(`
     email TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
     currency TEXT DEFAULT 'VND',
+    token_version INTEGER NOT NULL DEFAULT 0,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
   )
 `)
@@ -67,6 +68,7 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
     wallet_id INTEGER NOT NULL,
+    to_wallet_id INTEGER,
     category_id INTEGER,
     type TEXT NOT NULL CHECK(type IN ('income', 'expense', 'transfer')),
     amount INTEGER NOT NULL CHECK(amount > 0),
@@ -75,6 +77,7 @@ db.exec(`
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON DELETE RESTRICT,
+    FOREIGN KEY (to_wallet_id) REFERENCES wallets(id) ON DELETE RESTRICT,
     FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
   )
 `)
@@ -98,6 +101,17 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_transactions_user_date
   ON transactions(user_id, transaction_date DESC)
 `)
+
+// Migration an toàn cho database đã tạo trước đó
+function ensureColumn(table, column, definition) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all()
+  if (!columns.some((col) => col.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+  }
+}
+
+ensureColumn('users', 'token_version', 'INTEGER NOT NULL DEFAULT 0')
+ensureColumn('transactions', 'to_wallet_id', 'INTEGER REFERENCES wallets(id) ON DELETE RESTRICT')
 
 // Danh mục mặc định (chỉnh tên danh mục tại đây)
 const defaultCategories = [
@@ -132,12 +146,16 @@ if (defaultCount === 0) {
   })
   console.log('Đã khởi tạo danh mục mặc định thành công.')
 } else {
-  // Đồng bộ tên danh mục mặc định cũ sang tên ngắn gọn, tự nhiên hơn
+  // Đồng bộ tên danh mục mặc định cũ khớp với danh sách defaultCategories hiện tại
   const renameMap = [
-    ['Đi lại & Xăng xe', 'Xăng xe, đi lại'],
-    ['Tiền nhà & Điện nước', 'Tiền nhà, điện nước'],
-    ['Cà phê & Giao lưu', 'Cà phê, tụ tập'],
-    ['Hiếu hỉ & Quà tặng', 'Hiếu hỉ, quà cáp'],
+    ['Đi lại & Xăng xe', 'Đi lại'],
+    ['Xăng xe, đi lại', 'Đi lại'],
+    ['Tiền nhà & Điện nước', 'Tiền nhà/trọ'],
+    ['Tiền nhà, điện nước', 'Tiền nhà/trọ'],
+    ['Cà phê & Giao lưu', 'Cà phê'],
+    ['Cà phê, tụ tập', 'Cà phê'],
+    ['Hiếu hỉ & Quà tặng', 'Quà cáp'],
+    ['Hiếu hỉ, quà cáp', 'Quà cáp'],
     ['Làm thêm / Freelance', 'Làm thêm'],
     ['Gia đình hỗ trợ', 'Gia đình cho'],
   ]
