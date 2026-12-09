@@ -99,27 +99,28 @@ db.exec(`
   ON transactions(user_id, transaction_date DESC)
 `)
 
+// Danh mục mặc định (chỉnh tên danh mục tại đây)
+const defaultCategories = [
+  { name: 'Ăn uống', type: 'expense', icon: 'utensils', color: '#EF4444' },
+  { name: 'Đi lại', type: 'expense', icon: 'car', color: '#F97316' },
+  { name: 'Tiền nhà/trọ', type: 'expense', icon: 'home', color: '#8B5CF6' },
+  { name: 'Mua sắm', type: 'expense', icon: 'shopping-bag', color: '#EC4899' },
+  { name: 'Cà phê', type: 'expense', icon: 'coffee', color: '#D97706' },
+  { name: 'Giải trí', type: 'expense', icon: 'gamepad-2', color: '#6366F1' },
+  { name: 'Sức khỏe', type: 'expense', icon: 'heart-pulse', color: '#10B981' },
+  { name: 'Học tập', type: 'expense', icon: 'book-open', color: '#3B82F6' },
+  { name: 'Quà cáp', type: 'expense', icon: 'gift', color: '#F43F5E' },
+  { name: 'Chi tiêu khác', type: 'expense', icon: 'more-horizontal', color: '#64748B' },
+  { name: 'Lương', type: 'income', icon: 'banknote', color: '#16A34A' },
+  { name: 'Thưởng', type: 'income', icon: 'award', color: '#0D9488' },
+  { name: 'Làm thêm', type: 'income', icon: 'briefcase', color: '#2563EB' },
+  { name: 'Gia đình cho', type: 'income', icon: 'users', color: '#059669' },
+  { name: 'Thu nhập khác', type: 'income', icon: 'plus-circle', color: '#64748B' },
+]
+
 // Seed danh mục mặc định nếu chưa có
 const defaultCount = db.prepare('SELECT COUNT(*) as count FROM categories WHERE is_default = 1').get().count
 if (defaultCount === 0) {
-  const defaultCategories = [
-    { name: 'Ăn uống', type: 'expense', icon: 'utensils', color: '#EF4444' },
-    { name: 'Đi lại & Xăng xe', type: 'expense', icon: 'car', color: '#F97316' },
-    { name: 'Tiền nhà & Điện nước', type: 'expense', icon: 'home', color: '#8B5CF6' },
-    { name: 'Mua sắm', type: 'expense', icon: 'shopping-bag', color: '#EC4899' },
-    { name: 'Cà phê & Giao lưu', type: 'expense', icon: 'coffee', color: '#D97706' },
-    { name: 'Giải trí', type: 'expense', icon: 'gamepad-2', color: '#6366F1' },
-    { name: 'Sức khỏe', type: 'expense', icon: 'heart-pulse', color: '#10B981' },
-    { name: 'Học tập', type: 'expense', icon: 'book-open', color: '#3B82F6' },
-    { name: 'Hiếu hỉ & Quà tặng', type: 'expense', icon: 'gift', color: '#F43F5E' },
-    { name: 'Chi tiêu khác', type: 'expense', icon: 'more-horizontal', color: '#64748B' },
-    { name: 'Lương', type: 'income', icon: 'banknote', color: '#16A34A' },
-    { name: 'Thưởng', type: 'income', icon: 'award', color: '#0D9488' },
-    { name: 'Làm thêm / Freelance', type: 'income', icon: 'briefcase', color: '#2563EB' },
-    { name: 'Gia đình hỗ trợ', type: 'income', icon: 'users', color: '#059669' },
-    { name: 'Thu nhập khác', type: 'income', icon: 'plus-circle', color: '#64748B' },
-  ]
-
   const insertCat = db.prepare(
     'INSERT INTO categories (user_id, name, type, icon, color, is_default) VALUES (NULL, ?, ?, ?, ?, 1)'
   )
@@ -130,6 +131,22 @@ if (defaultCount === 0) {
     }
   })
   console.log('Đã khởi tạo danh mục mặc định thành công.')
+} else {
+  // Đồng bộ tên danh mục mặc định cũ sang tên ngắn gọn, tự nhiên hơn
+  const renameMap = [
+    ['Đi lại & Xăng xe', 'Xăng xe, đi lại'],
+    ['Tiền nhà & Điện nước', 'Tiền nhà, điện nước'],
+    ['Cà phê & Giao lưu', 'Cà phê, tụ tập'],
+    ['Hiếu hỉ & Quà tặng', 'Hiếu hỉ, quà cáp'],
+    ['Làm thêm / Freelance', 'Làm thêm'],
+    ['Gia đình hỗ trợ', 'Gia đình cho'],
+  ]
+  const updateName = db.prepare('UPDATE categories SET name = ? WHERE name = ? AND is_default = 1')
+  runTransaction(() => {
+    for (const [oldName, newName] of renameMap) {
+      updateName.run(newName, oldName)
+    }
+  })
 }
 
 module.exports = { db, runTransaction }
