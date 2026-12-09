@@ -111,5 +111,23 @@ router.put('/password', authMiddleware, (req, res) => {
 
   res.json({ success: true, message: 'Đổi mật khẩu thành công' })
 })
+// PUT /api/auth/profile - Cập nhật họ tên hiển thị
+router.put('/profile', authMiddleware, (req, res, next) => {
+  try {
+    const fullName = String(req.body.full_name || '').trim()
+    if (fullName.length < 2 || fullName.length > 60) {
+      return res.status(400).json({ success: false, message: 'Họ tên phải từ 2 đến 60 ký tự' })
+    }
+
+    db.prepare('UPDATE users SET full_name = ? WHERE id = ?').run(fullName, req.user.id)
+    const user = db
+      .prepare('SELECT id, full_name, email, currency, created_at FROM users WHERE id = ?')
+      .get(req.user.id)
+
+    res.json({ success: true, data: user })
+  } catch (err) {
+    next(err)
+  }
+})
 
 module.exports = router
