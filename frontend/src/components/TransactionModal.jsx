@@ -199,12 +199,14 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
     >
       <form onSubmit={handleSubmit} className="space-y-5">
         {/* Chọn Chi tiêu hoặc Thu nhập */}
-        <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+        <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-[#1B2823] rounded-xl">
           <button
             type="button"
             onClick={() => handleSwitchType('expense')}
             className={`py-2 rounded-lg text-sm font-semibold transition ${
-              type === 'expense' ? 'bg-white text-red-600 shadow-sm' : 'text-slate-500'
+              type === 'expense'
+                ? 'bg-white dark:bg-[#253630] text-red-600 dark:text-[#F06A6A] shadow-sm'
+                : 'text-slate-500 dark:text-[#93ABA1]'
             }`}
           >
             Chi tiêu
@@ -213,7 +215,9 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
             type="button"
             onClick={() => handleSwitchType('income')}
             className={`py-2 rounded-lg text-sm font-semibold transition ${
-              type === 'income' ? 'bg-white text-green-600 shadow-sm' : 'text-slate-500'
+              type === 'income'
+                ? 'bg-white dark:bg-[#253630] text-green-600 dark:text-[#5CC9A7] shadow-sm'
+                : 'text-slate-500 dark:text-[#93ABA1]'
             }`}
           >
             Thu nhập
@@ -225,7 +229,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
 
         {/* Danh mục - hiển thị đầy đủ toàn bộ tên */}
         <div>
-          <label className="block text-xs font-semibold text-slate-500 uppercase mb-2">
+          <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-2">
             Danh mục
           </label>
           <div className="grid grid-cols-3 gap-2">
@@ -238,8 +242,8 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
                     onClick={() => handleSelectCategory(cat)}
                     className={`w-full h-full min-h-[78px] flex flex-col items-center justify-center px-2 py-2.5 rounded-xl border text-center transition ${
                       selected
-                        ? 'border-[#14181F] bg-stone-100/80 text-[#14181F]'
-                        : 'border-stone-200 hover:bg-stone-50 text-stone-700'
+                        ? 'border-[#14181F] dark:border-[#5CC9A7] bg-stone-100/80 dark:bg-[#1B332B] text-[#14181F] dark:text-[#E7F0EC]'
+                        : 'border-stone-200 dark:border-[#253630] hover:bg-stone-50 dark:hover:bg-[#1B2823] text-stone-700 dark:text-[#C5D8D0]'
                     }`}
                   >
                     <div className="mb-1.5">
@@ -255,7 +259,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
                       type="button"
                       onClick={(e) => handleDeleteCategory(e, cat)}
                       title="Xóa mục này"
-                      className="absolute top-1 right-1 p-0.5 rounded-full bg-white/90 text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                      className="absolute top-1 right-1 p-0.5 rounded-full bg-white/90 dark:bg-[#141E1B]/90 text-slate-400 hover:text-red-600 dark:hover:text-[#F06A6A] hover:bg-red-50 dark:hover:bg-red-950/50 transition"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -271,11 +275,11 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
                 onClick={() => setShowAddCategory((prev) => !prev)}
                 className={`min-h-[76px] flex flex-col items-center justify-center px-2 py-2.5 rounded-xl border border-dashed text-center transition ${
                   showAddCategory
-                    ? 'border-teal-600 bg-teal-50 text-teal-700'
-                    : 'border-slate-300 hover:border-teal-500 hover:bg-slate-50 text-slate-600'
+                    ? 'border-teal-600 dark:border-[#5CC9A7] bg-teal-50 dark:bg-[#183028] text-teal-700 dark:text-[#6EE7B7]'
+                    : 'border-slate-300 dark:border-[#2F443D] hover:border-teal-500 hover:bg-slate-50 dark:hover:bg-[#1B2823] text-slate-600 dark:text-[#A5BBB2]'
                 }`}
               >
-                <div className="w-8 h-8 rounded-full flex items-center justify-center bg-slate-100 text-teal-600 mb-1.5 shrink-0">
+                <div className="w-8 h-8 rounded-full flex items-center justify-center bg-slate-100 dark:bg-[#1D2C27] text-teal-600 dark:text-[#5CC9A7] mb-1.5 shrink-0">
                   <Plus className="w-4 h-4" />
                 </div>
                 <span className="text-xs font-medium leading-snug">Thêm mục chi</span>
@@ -285,9 +289,9 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
 
           {/* Form nhập mục chi tiêu mới theo ý người dùng */}
           {type === 'expense' && showAddCategory && (
-            <div className="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <div className="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-[#1A2723] border border-slate-200 dark:border-[#253630] space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-700">
+                <span className="text-xs font-semibold text-slate-700 dark:text-[#D9E8E2]">
                   Thêm nội dung chi tiêu riêng
                 </span>
                 <button
@@ -296,7 +300,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
                     setShowAddCategory(false)
                     setNewCategoryName('')
                   }}
-                  className="text-slate-400 hover:text-slate-600"
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-[#E7F0EC]"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -316,7 +320,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
                     }
                   }}
                   placeholder="Nhập tên mục chi tiêu..."
-                  className="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm focus:outline-none focus:border-teal-600"
+                  className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm dark:text-[#E7F0EC] focus:outline-none focus:border-teal-600"
                 />
                 <button
                   type="button"
@@ -329,7 +333,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-xs text-slate-500">Màu:</span>
+                <span className="text-xs text-slate-500 dark:text-[#93ABA1]">Màu:</span>
                 <div className="flex items-center gap-1.5">
                   {CUSTOM_CATEGORY_COLORS.map((color) => (
                     <button
@@ -337,7 +341,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
                       type="button"
                       onClick={() => setNewCategoryColor(color)}
                       className={`w-5 h-5 rounded-full transition ${
-                        newCategoryColor === color ? 'ring-2 ring-offset-1 ring-slate-700' : ''
+                        newCategoryColor === color ? 'ring-2 ring-offset-1 ring-slate-700 dark:ring-white dark:ring-offset-[#1A2723]' : ''
                       }`}
                       style={{ backgroundColor: color }}
                     />
@@ -351,13 +355,13 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
         {/* Chọn Ví & Ngày */}
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">
+            <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">
               Ví tiền
             </label>
             <select
               value={walletId}
               onChange={(e) => setWalletId(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-teal-600"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-slate-800 dark:text-[#E7F0EC] focus:outline-none focus:border-teal-600"
             >
               {wallets.map((w) => (
                 <option key={w.id} value={w.id}>
@@ -368,15 +372,15 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">
+            <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">
               Ngày
             </label>
             <div
               onClick={handleOpenDatePicker}
-              className="relative flex items-center justify-between w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 bg-white cursor-pointer hover:border-teal-600 tabular-nums"
+              className="relative flex items-center justify-between w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#2B3E37] text-sm text-slate-800 dark:text-[#E7F0EC] bg-white dark:bg-[#101815] cursor-pointer hover:border-teal-600 tabular-nums"
             >
               <span>{formatDisplayDate(date)}</span>
-              <Calendar className="w-4 h-4 text-slate-400" />
+              <Calendar className="w-4 h-4 text-slate-400 dark:text-[#8CA49A]" />
               <input
                 ref={dateInputRef}
                 type="date"
@@ -390,7 +394,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
 
         {/* Ghi chú / Nội dung chi tiêu */}
         <div>
-          <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">
+          <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">
             {isOtherExpense ? 'Nội dung chi tiêu' : 'Ghi chú'}
           </label>
           <input
@@ -399,14 +403,14 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder={isOtherExpense ? 'Nhập nội dung bạn đã chi...' : ''}
-            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-teal-600"
+            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm dark:text-[#E7F0EC] focus:outline-none focus:border-teal-600"
           />
         </div>
 
         <button
           type="submit"
           disabled={submitting}
-          className="w-full py-3 rounded-xl bg-[#14181F] hover:bg-[#252B37] text-white font-semibold text-sm transition disabled:opacity-50"
+          className="w-full py-3 rounded-xl bg-[#2D7A63] hover:bg-[#236350] text-white font-bold text-sm transition disabled:opacity-50"
         >
           {submitting ? 'Đang lưu...' : editingTx ? 'Lưu thay đổi' : 'Lưu giao dịch'}
         </button>

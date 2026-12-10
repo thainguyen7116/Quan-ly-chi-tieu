@@ -17,14 +17,4 @@ export const transactionService = {
     const res = await api.delete(`/transactions/${id}`)
     return res.data
   },
-  exportFile: async ({ format = 'csv', month, year } = {}) => {
-    const res = await api.get('/transactions/export', {
-      params: {
-        format,
-        ...(month && year ? { month, year } : {}),
-      },
-      responseType: 'blob',
-    })
-    return res
-  },
 }

@@ -1,22 +1,21 @@
 import { useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import {
-  PiggyBank, Plus, ChevronLeft, ChevronRight, Pencil, Trash2, AlertTriangle,
-} from 'lucide-react'
+import { PiggyBank } from 'lucide-react'
 import { budgetService } from '../services/budgetService'
 import { categoryService } from '../services/categoryService'
 import { formatVND } from '../utils/format'
 import { CategoryBadge } from '../utils/categoryIcons'
+import RevealableMoney from '../components/ui/RevealableMoney'
 import BudgetModal from '../components/BudgetModal'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import EmptyState from '../components/ui/EmptyState'
 import Skeleton from '../components/ui/Skeleton'
 
 const STATUS_STYLE = {
-  safe: { bar: 'bg-green-500', badge: 'bg-green-50 text-green-700', label: 'An toàn' },
-  warning: { bar: 'bg-amber-500', badge: 'bg-amber-50 text-amber-700', label: 'Sắp vượt mức' },
-  exceeded: { bar: 'bg-red-600', badge: 'bg-red-50 text-red-700', label: 'Vượt hạn mức' },
+  safe: { bar: 'bg-[#2D7A63] dark:bg-[#399B7E]', badge: 'bg-[#EAF3F0] dark:bg-[#183028] text-[#236350] dark:text-[#6EE7B7]', label: 'An toàn' },
+  warning: { bar: 'bg-amber-500', badge: 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300', label: 'Sắp vượt mức' },
+  exceeded: { bar: 'bg-[#C93B3B] dark:bg-[#F06A6A]', badge: 'bg-red-50 dark:bg-red-950/50 text-[#C93B3B] dark:text-[#F06A6A]', label: 'Vượt hạn mức' },
 }
 
 export default function Budgets() {
@@ -49,8 +48,14 @@ export default function Budgets() {
   const changeMonth = (delta) => {
     let m = month + delta
     let y = year
-    if (m < 1) { m = 12; y -= 1 }
-    if (m > 12) { m = 1; y += 1 }
+    if (m < 1) {
+      m = 12
+      y -= 1
+    }
+    if (m > 12) {
+      m = 1
+      y += 1
+    }
     setMonth(m)
     setYear(y)
   }
@@ -83,71 +88,83 @@ export default function Budgets() {
   const budgets = budgetData?.budgets || []
   const summary = budgetData?.summary || { totalLimit: 0, totalSpent: 0, totalRemaining: 0 }
   const existingCategoryIds = budgets.map((b) => b.category_id)
-  const totalPct = summary.totalLimit > 0 ? Math.min(100, (summary.totalSpent / summary.totalLimit) * 100) : 0
+  const totalPct =
+    summary.totalLimit > 0 ? Math.min(100, (summary.totalSpent / summary.totalLimit) * 100) : 0
 
   return (
     <div className="space-y-6">
-      {/* Header + Chọn tháng + Nút thêm */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-bold text-slate-800">Ngân sách tháng</h2>
+      {/* Header Ngân sách gọn gàng */}
+      <section className="ledger-card rounded-2xl px-6 py-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-bold text-[#1F2E29] dark:text-[#E7F0EC]">Ngân sách tháng</h2>
+          <p className="text-xs text-[#6B8279] dark:text-[#93ABA1] mt-0.5">
+            Đặt hạn mức chi tiêu cho từng danh mục để kiểm soát dòng tiền
+          </p>
+        </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
-            <button onClick={() => changeMonth(-1)} className="p-1 hover:bg-slate-100 rounded-lg">
-              <ChevronLeft className="w-4 h-4 text-slate-600" />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 bg-[#F6F8F7] dark:bg-[#101815] px-2.5 py-1.5 rounded-xl border border-[#DCE7E2] dark:border-[#253630]">
+            <button
+              onClick={() => changeMonth(-1)}
+              className="px-2 py-0.5 hover:bg-white dark:hover:bg-[#1E312A] rounded-lg text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7]"
+            >
+              ‹
             </button>
-            <span className="text-sm font-semibold text-slate-700 min-w-[100px] text-center">
+            <span className="text-sm font-semibold text-[#1F2E29] dark:text-[#E7F0EC] min-w-[104px] text-center">
               Tháng {month}/{year}
             </span>
-            <button onClick={() => changeMonth(1)} className="p-1 hover:bg-slate-100 rounded-lg">
-              <ChevronRight className="w-4 h-4 text-slate-600" />
+            <button
+              onClick={() => changeMonth(1)}
+              className="px-2 py-0.5 hover:bg-white dark:hover:bg-[#1E312A] rounded-lg text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7]"
+            >
+              ›
             </button>
           </div>
 
           <button
             onClick={handleOpenAdd}
-            className="px-4 py-2 rounded-xl bg-[#14181F] hover:bg-[#252B37] text-white text-sm font-semibold flex items-center gap-1.5 transition"
+            className="px-4 py-2 rounded-xl bg-[#2D7A63] hover:bg-[#236350] text-white text-sm font-bold transition shadow-sm"
           >
-            <Plus className="w-4 h-4" />
-            <span className="hidden sm:inline">Đặt ngân sách</span>
+            + Đặt ngân sách
           </button>
         </div>
-      </div>
+      </section>
 
-      {/* Thẻ tổng quan ngân sách tháng */}
+      {/* Tổng quan ngân sách — chỉ ẩn 3 con số tổng */}
       {budgets.length > 0 && (
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
-          <div className="grid grid-cols-3 gap-3 text-center sm:text-left">
+        <div className="ledger-card p-5 rounded-2xl space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <p className="text-xs text-slate-500">Tổng hạn mức</p>
-              <p className="text-base sm:text-lg font-bold text-slate-800 tabular-nums mt-0.5">
-                {formatVND(summary.totalLimit)}
-              </p>
+              <p className="text-xs font-semibold text-[#6B8279] dark:text-[#93ABA1] mb-1">Tổng hạn mức</p>
+              <RevealableMoney
+                amount={summary.totalLimit}
+                className="text-lg font-bold text-[#1F2E29] dark:text-[#E7F0EC]"
+              />
             </div>
             <div>
-              <p className="text-xs text-slate-500">Đã chi tiêu</p>
-              <p className="text-base sm:text-lg font-bold text-red-600 tabular-nums mt-0.5">
-                {formatVND(summary.totalSpent)}
-              </p>
+              <p className="text-xs font-semibold text-[#6B8279] dark:text-[#93ABA1] mb-1">Tổng đã chi</p>
+              <RevealableMoney
+                amount={summary.totalSpent}
+                className="text-lg font-bold text-[#C93B3B] dark:text-[#F06A6A]"
+              />
             </div>
             <div>
-              <p className="text-xs text-slate-500">
-                {summary.totalRemaining >= 0 ? 'Còn lại' : 'Vượt tổng mức'}
+              <p className="text-xs font-semibold text-[#6B8279] dark:text-[#93ABA1] mb-1">
+                {summary.totalRemaining >= 0 ? 'Tổng còn lại' : 'Vượt tổng mức'}
               </p>
-              <p
-                className={`text-base sm:text-lg font-bold tabular-nums mt-0.5 ${
-                  summary.totalRemaining >= 0 ? 'text-teal-600' : 'text-red-600'
+              <RevealableMoney
+                amount={Math.abs(summary.totalRemaining)}
+                className={`text-lg font-bold ${
+                  summary.totalRemaining >= 0 ? 'text-[#2D7A63] dark:text-[#5CC9A7]' : 'text-[#C93B3B] dark:text-[#F06A6A]'
                 }`}
-              >
-                {formatVND(Math.abs(summary.totalRemaining))}
-              </p>
+              />
             </div>
           </div>
 
-          <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+          <div className="w-full h-2.5 bg-[#E4ECE8] dark:bg-[#253630] rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full transition-all ${
-                totalPct >= 100 ? 'bg-red-600' : totalPct >= 70 ? 'bg-amber-500' : 'bg-teal-600'
+                totalPct >= 100 ? 'bg-[#C93B3B] dark:bg-[#F06A6A]' : totalPct >= 70 ? 'bg-amber-500' : 'bg-[#2D7A63] dark:bg-[#399B7E]'
               }`}
               style={{ width: `${totalPct}%` }}
             />
@@ -155,14 +172,14 @@ export default function Budgets() {
         </div>
       )}
 
-      {/* Danh sách thẻ ngân sách từng danh mục */}
+      {/* Danh sách chi tiết từng danh mục — hiển thị số tiền trực tiếp */}
       {loading ? (
         <Skeleton rows={3} />
       ) : budgets.length === 0 ? (
         <EmptyState
           icon={PiggyBank}
           title={`Chưa có ngân sách tháng ${month}/${year}`}
-          description="Đặt hạn mức chi tiêu cho từng danh mục để kiểm soát dòng tiền và nhận cảnh báo sớm."
+          description="Đặt hạn mức chi tiêu theo từng mục để chủ động kiểm soát dòng tiền."
           actionLabel="+ Đặt ngân sách đầu tiên"
           onAction={handleOpenAdd}
         />
@@ -172,13 +189,17 @@ export default function Budgets() {
             const style = STATUS_STYLE[b.status] || STATUS_STYLE.safe
             const barWidth = Math.min(100, b.percentage)
             return (
-              <div key={b.id} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
+              <div key={b.id} className="ledger-card p-5 rounded-2xl space-y-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     <CategoryBadge icon={b.category_icon} color={b.category_color} size="lg" />
                     <div className="min-w-0">
-                      <h3 className="font-semibold text-[#14181F] leading-snug break-words">{b.category_name}</h3>
-                      <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold ${style.badge}`}>
+                      <h3 className="font-bold text-[#1F2E29] dark:text-[#E7F0EC] leading-snug break-words">
+                        {b.category_name}
+                      </h3>
+                      <span
+                        className={`inline-block mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${style.badge}`}
+                      >
                         {style.label} ({b.percentage}%)
                       </span>
                     </div>
@@ -187,28 +208,25 @@ export default function Budgets() {
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       onClick={() => handleOpenEdit(b)}
-                      className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg"
-                      title="Sửa hạn mức"
+                      className="px-2 py-1 text-xs font-semibold text-[#5E746C] dark:text-[#93ABA1] hover:text-[#2D7A63] dark:hover:text-[#5CC9A7] hover:bg-[#EAF3F0] dark:hover:bg-[#1B332B] rounded-lg"
                     >
-                      <Pencil className="w-4 h-4" />
+                      Sửa
                     </button>
                     <button
                       onClick={() => setDeletingBudget(b)}
-                      className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
-                      title="Xóa ngân sách"
+                      className="px-2 py-1 text-xs font-semibold text-[#C93B3B] dark:text-[#F06A6A] hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      Xóa
                     </button>
                   </div>
                 </div>
 
-                {/* Thanh tiến trình */}
                 <div>
                   <div className="flex justify-between text-xs mb-1.5 tabular-nums">
-                    <span className="font-semibold text-slate-700">Đã chi: {formatVND(b.spent)}</span>
-                    <span className="text-slate-500">Hạn mức: {formatVND(b.amount_limit)}</span>
+                    <span className="font-bold text-[#1F2E29] dark:text-[#E7F0EC]">Đã chi: {formatVND(b.spent)}</span>
+                    <span className="text-[#6B8279] dark:text-[#93ABA1]">Hạn mức: {formatVND(b.amount_limit)}</span>
                   </div>
-                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div className="w-full h-2.5 bg-[#E4ECE8] dark:bg-[#253630] rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all ${style.bar}`}
                       style={{ width: `${barWidth}%` }}
@@ -216,24 +234,25 @@ export default function Budgets() {
                   </div>
                 </div>
 
-                {/* Dòng thông tin còn lại / định mức ngày */}
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                <div className="pt-2.5 border-t border-[#ECF2EF] dark:border-[#1E2D28] flex items-center justify-between text-xs">
                   {b.remaining >= 0 ? (
                     <>
-                      <span className="text-slate-500">
-                        Còn lại: <strong className="text-slate-800 tabular-nums">{formatVND(b.remaining)}</strong>
+                      <span className="text-[#6B8279] dark:text-[#93ABA1]">
+                        Còn lại:{' '}
+                        <strong className="text-[#1F2E29] dark:text-[#E7F0EC] tabular-nums">
+                          {formatVND(b.remaining)}
+                        </strong>
                       </span>
                       {b.remainingDays > 0 ? (
-                        <span className="text-teal-700 font-medium tabular-nums">
+                        <span className="text-[#2D7A63] dark:text-[#5CC9A7] font-bold tabular-nums">
                           ~{formatVND(b.dailyAllowance)}/ngày ({b.remainingDays} ngày)
                         </span>
                       ) : (
-                        <span className="text-slate-400">Đã hết tháng</span>
+                        <span className="text-[#8CA098]">Đã hết tháng</span>
                       )}
                     </>
                   ) : (
-                    <span className="text-red-600 font-semibold flex items-center gap-1 tabular-nums">
-                      <AlertTriangle className="w-3.5 h-3.5" />
+                    <span className="text-[#C93B3B] dark:text-[#F06A6A] font-bold tabular-nums">
                       Vượt hạn mức {formatVND(Math.abs(b.remaining))}
                     </span>
                   )}

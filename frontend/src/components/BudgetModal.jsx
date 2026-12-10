@@ -79,7 +79,7 @@ export default function BudgetModal({
     >
       <form onSubmit={handleSubmit} className="space-y-5">
         <div>
-          <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">
+          <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">
             Hạn mức chi tối đa
           </label>
           <CurrencyInput value={amountLimit} onChange={setAmountLimit} type="expense" />
@@ -87,11 +87,11 @@ export default function BudgetModal({
 
         {!editingBudget && (
           <div>
-            <label className="block text-xs font-semibold text-slate-500 uppercase mb-2">
+            <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-2">
               Chọn danh mục chi tiêu
             </label>
             {availableCategories.length === 0 ? (
-              <p className="text-sm text-slate-500 bg-slate-50 p-3 rounded-xl">
+              <p className="text-sm text-slate-500 dark:text-[#93ABA1] bg-slate-50 dark:bg-[#1A2723] p-3 rounded-xl">
                 Tất cả danh mục chi tiêu đã được đặt ngân sách trong tháng này.
               </p>
             ) : (
@@ -105,8 +105,8 @@ export default function BudgetModal({
                       onClick={() => setCategoryId(cat.id)}
                       className={`flex flex-col items-center justify-center px-2 py-2.5 rounded-xl border text-center transition ${
                         selected
-                          ? 'border-[#14181F] bg-stone-100/80 text-[#14181F]'
-                          : 'border-stone-200 hover:bg-stone-50 text-stone-700'
+                          ? 'border-[#14181F] dark:border-[#5CC9A7] bg-stone-100/80 dark:bg-[#1B332B] text-[#14181F] dark:text-[#E7F0EC]'
+                          : 'border-stone-200 dark:border-[#253630] hover:bg-stone-50 dark:hover:bg-[#1B2823] text-stone-700 dark:text-[#C5D8D0]'
                       }`}
                     >
                       <div className="mb-1.5">
@@ -124,7 +124,7 @@ export default function BudgetModal({
         <button
           type="submit"
           disabled={submitting || (!editingBudget && availableCategories.length === 0)}
-          className="w-full py-3 rounded-xl bg-[#14181F] hover:bg-[#252B37] text-white font-semibold text-sm transition disabled:opacity-50"
+          className="w-full py-3 rounded-xl bg-[#2D7A63] hover:bg-[#236350] text-white font-bold text-sm transition disabled:opacity-50"
         >
           {submitting ? 'Đang lưu...' : editingBudget ? 'Lưu thay đổi' : 'Lưu ngân sách'}
         </button>

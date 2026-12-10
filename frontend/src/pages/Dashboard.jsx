@@ -14,21 +14,11 @@ import {
   CartesianGrid,
   Legend,
 } from 'recharts'
-import {
-  Wallet,
-  TrendingUp,
-  TrendingDown,
-  ChevronLeft,
-  ChevronRight,
-  ArrowRight,
-  Eye,
-  EyeOff,
-} from 'lucide-react'
-import { useAuth } from '../context/AuthContext'
-import { authService } from '../services/authService'
 import { dashboardService } from '../services/dashboardService'
+import { useTheme } from '../context/ThemeContext'
 import { formatVND } from '../utils/format'
-import { CategoryBadge } from '../utils/categoryIcons'
+import { CategoryBadge, CategoryIcon } from '../utils/categoryIcons'
+import RevealableMoney from '../components/ui/RevealableMoney'
 import Skeleton from '../components/ui/Skeleton'
 
 const formatShortDate = (isoDate) => {
@@ -44,8 +34,8 @@ const formatCompactAxis = (val) => {
 }
 
 export default function Dashboard() {
-  const { user, updateUser } = useAuth()
   const { openAddModal, refreshKey } = useOutletContext()
+  const { isDark } = useTheme()
 
   const now = new Date()
   const [month, setMonth] = useState(now.getMonth() + 1)
@@ -54,10 +44,6 @@ export default function Dashboard() {
   const [data, setData] = useState(null)
   const [trends, setTrends] = useState([])
   const [loading, setLoading] = useState(true)
-
-  const hideBalance = Boolean(user?.hide_balance)
-  const displayMoney = (amount, prefix = '') =>
-    hideBalance ? '•••••• đ' : `${prefix}${formatVND(amount)}`
 
   useEffect(() => {
     setLoading(true)
@@ -73,27 +59,19 @@ export default function Dashboard() {
   const changeMonth = (delta) => {
     let m = month + delta
     let y = year
-    if (m < 1) { m = 12; y -= 1 }
-    if (m > 12) { m = 1; y += 1 }
+    if (m < 1) {
+      m = 12
+      y -= 1
+    }
+    if (m > 12) {
+      m = 1
+      y += 1
+    }
     setMonth(m)
     setYear(y)
   }
 
-  const handleTogglePrivacy = async (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    const nextValue = !hideBalance
-    updateUser({ hide_balance: nextValue })
-    try {
-      await authService.updatePreferences({ hide_balance: nextValue })
-    } catch {
-      updateUser({ hide_balance: !nextValue })
-      toast.error('Không cập nhật được chế độ ẩn số dư')
-    }
-  }
-
   const kpi = data?.kpi || { totalBalance: 0, totalIncome: 0, totalExpense: 0 }
-  const netCashflow = kpi.totalIncome - kpi.totalExpense
   const expenseByCategory = data?.expenseByCategory || []
   const recentTransactions = data?.recentTransactions || []
   const topBudgets = data?.topBudgets || []
@@ -101,88 +79,97 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Header + Chọn tháng */}
+      {/* Header gọn gàng + Bộ chọn tháng (không dùng banner lớn gây chói) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-slate-800">Xin chào, {user?.full_name}</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Tổng quan thu chi tháng {month}/{year}
-            {!hideBalance && (kpi.totalIncome > 0 || kpi.totalExpense > 0) && (
-              <>
-                {' • Chênh lệch: '}
-                <strong className={netCashflow >= 0 ? 'text-teal-700' : 'text-red-600'}>
-                  {netCashflow >= 0 ? '+' : ''}
-                  {formatVND(netCashflow)}
-                </strong>
-              </>
-            )}
-          </p>
-        </div>
+        <h2 className="text-2xl font-bold text-[#1F2E29] dark:text-[#E7F0EC]">Tổng quan</h2>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 bg-white dark:bg-[#141E1B] px-2.5 py-1.5 rounded-xl border border-[#DCE7E2] dark:border-[#253630]">
           <button
-            type="button"
-            onClick={handleTogglePrivacy}
-            title={hideBalance ? 'Hiện số dư' : 'Ẩn số dư'}
-            className="p-2 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-teal-600 hover:bg-slate-50 transition"
+            onClick={() => changeMonth(-1)}
+            className="px-2 py-0.5 hover:bg-[#EAF3F0] dark:hover:bg-[#1E312A] rounded-lg text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7]"
+            aria-label="Tháng trước"
           >
-            {hideBalance ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+            ‹
           </button>
-
-          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
-            <button onClick={() => changeMonth(-1)} className="p-1 hover:bg-slate-100 rounded-lg">
-              <ChevronLeft className="w-4 h-4 text-slate-600" />
-            </button>
-            <span className="text-sm font-semibold text-slate-700 min-w-[100px] text-center">
-              Tháng {month}/{year}
-            </span>
-            <button onClick={() => changeMonth(1)} className="p-1 hover:bg-slate-100 rounded-lg">
-              <ChevronRight className="w-4 h-4 text-slate-600" />
-            </button>
-          </div>
+          <span className="text-sm font-semibold text-[#1F2E29] dark:text-[#E7F0EC] min-w-[104px] text-center">
+            Tháng {month}/{year}
+          </span>
+          <button
+            onClick={() => changeMonth(1)}
+            className="px-2 py-0.5 hover:bg-[#EAF3F0] dark:hover:bg-[#1E312A] rounded-lg text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7]"
+            aria-label="Tháng sau"
+          >
+            ›
+          </button>
         </div>
       </div>
 
-      {/* 3 Thẻ KPI - tạo phân cấp thị giác rõ ràng với thẻ Tổng số dư nổi bật */}
+      {/* 3 Thẻ Tiền Tổng — mặc định ẩn, mỗi thẻ có con mắt riêng */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Link
           to="/wallets"
-          className="bg-[#14181F] text-white p-5 rounded-2xl border border-[#14181F] hover:bg-[#1E242E] transition block"
+          className="ledger-card p-5 rounded-2xl hover:border-[#9DC6B7] dark:hover:border-[#396354] transition block"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-stone-400 uppercase tracking-wide">Tổng số dư</span>
-            <div className="w-8 h-8 rounded-lg bg-white/10 text-emerald-400 flex items-center justify-center">
-              <Wallet className="w-4 h-4" />
+            <span className="text-xs font-bold text-[#5E746C] dark:text-[#93ABA1] uppercase tracking-wider">
+              Tổng số dư hiện tại
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-[#EAF3F0] dark:bg-[#183028] text-[#2D7A63] dark:text-[#5CC9A7] flex items-center justify-center">
+              <CategoryIcon name="wallet" className="w-5 h-5" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-white mt-3 tabular-nums tracking-tight">
-            {displayMoney(kpi.totalBalance)}
-          </p>
-          <p className="text-xs text-emerald-400 font-medium mt-1.5">Quản lý ví →</p>
+          <div className="mt-3">
+            <RevealableMoney
+              amount={kpi.totalBalance}
+              className="text-2xl font-bold text-[#1F2E29] dark:text-[#E7F0EC]"
+              iconSize="w-[18px] h-[18px]"
+            />
+          </div>
+          <p className="text-xs text-[#2D7A63] dark:text-[#5CC9A7] font-semibold mt-1.5">Quản lý ví →</p>
         </Link>
 
-        <div className="bg-white p-5 rounded-2xl border border-stone-200/80">
+        <div className="ledger-card p-5 rounded-2xl">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-stone-500 uppercase tracking-wide">Thu tháng {month}</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#146C43] flex items-center justify-center">
-              <TrendingUp className="w-4 h-4" />
+            <span className="text-xs font-bold text-[#5E746C] dark:text-[#93ABA1] uppercase tracking-wider">
+              Tổng thu tháng {month}
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-[#EAF3F0] dark:bg-[#183028] text-[#2D7A63] dark:text-[#5CC9A7] flex items-center justify-center">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="w-5 h-5">
+                <path d="M5 16l6-6 4 4 5-6" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M15 8h5v5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </div>
           </div>
-          <p className="text-2xl font-bold text-[#146C43] mt-3 tabular-nums tracking-tight">
-            {displayMoney(kpi.totalIncome, '+')}
-          </p>
+          <div className="mt-3">
+            <RevealableMoney
+              amount={kpi.totalIncome}
+              prefix="+"
+              className="text-2xl font-bold text-[#2D7A63] dark:text-[#5CC9A7]"
+              iconSize="w-[18px] h-[18px]"
+            />
+          </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-stone-200/80">
+        <div className="ledger-card p-5 rounded-2xl">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-stone-500 uppercase tracking-wide">Chi tháng {month}</span>
-            <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
-              <TrendingDown className="w-4 h-4" />
+            <span className="text-xs font-bold text-[#5E746C] dark:text-[#93ABA1] uppercase tracking-wider">
+              Tổng chi tháng {month}
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-950/50 text-[#C93B3B] dark:text-[#F06A6A] flex items-center justify-center">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="w-5 h-5">
+                <path d="M5 8l6 6 4-4 5 6" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M15 16h5v-5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </div>
           </div>
-          <p className="text-2xl font-bold text-rose-600 mt-3 tabular-nums tracking-tight">
-            {displayMoney(kpi.totalExpense, '-')}
-          </p>
+          <div className="mt-3">
+            <RevealableMoney
+              amount={kpi.totalExpense}
+              prefix="-"
+              className="text-2xl font-bold text-[#C93B3B] dark:text-[#F06A6A]"
+              iconSize="w-[18px] h-[18px]"
+            />
+          </div>
         </div>
       </div>
 
@@ -191,14 +178,14 @@ export default function Dashboard() {
       ) : (
         <>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Biểu đồ tròn phân bổ chi tiêu */}
-            <div className="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200">
-              <h3 className="text-base font-semibold text-slate-800 mb-4">
+            {/* Biểu đồ tròn phân bổ chi tiêu — hiển thị chi tiết trực tiếp */}
+            <div className="lg:col-span-7 ledger-card p-5 rounded-2xl">
+              <h3 className="text-lg font-bold text-[#1F2E29] dark:text-[#E7F0EC] mb-4 pb-3 border-b border-[#ECF2EF] dark:border-[#1E2D28]">
                 Cơ cấu chi tiêu tháng {month}/{year}
               </h3>
 
               {expenseByCategory.length === 0 ? (
-                <div className="py-12 text-center text-sm text-slate-400">
+                <div className="py-12 text-center text-sm text-[#6B8279] dark:text-[#93ABA1]">
                   Chưa có khoản chi nào trong tháng {month}/{year}
                 </div>
               ) : (
@@ -212,32 +199,45 @@ export default function Dashboard() {
                           nameKey="name"
                           cx="50%"
                           cy="50%"
-                          innerRadius={55}
-                          outerRadius={85}
+                          innerRadius={52}
+                          outerRadius={84}
                           paddingAngle={3}
+                          stroke={isDark ? '#141E1B' : '#FFFFFF'}
                         >
                           {expenseByCategory.map((entry, idx) => (
                             <Cell key={idx} fill={entry.color} />
                           ))}
                         </Pie>
-                        <Tooltip formatter={(val) => (hideBalance ? '•••••• đ' : formatVND(val))} />
+                        <Tooltip
+                          formatter={(val) => formatVND(val)}
+                          contentStyle={{
+                            borderRadius: '12px',
+                            borderColor: isDark ? '#253630' : '#DCE7E2',
+                            backgroundColor: isDark ? '#141E1B' : '#FFFFFF',
+                            color: isDark ? '#E7F0EC' : '#1F2E29',
+                            fontSize: '13px',
+                          }}
+                          itemStyle={{ color: isDark ? '#E7F0EC' : '#1F2E29' }}
+                        />
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
 
                   <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
                     {expenseByCategory.map((item, idx) => (
-                      <div key={idx} className="flex items-center justify-between text-xs">
+                      <div key={idx} className="flex items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-2 min-w-0">
                           <span
-                            className="w-3 h-3 rounded-full shrink-0"
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: item.color }}
                           />
-                          <span className="font-medium text-slate-700 truncate">{item.name}</span>
-                          <span className="text-slate-400">({item.percentage}%)</span>
+                          <span className="font-semibold text-[#1F2E29] dark:text-[#E7F0EC] break-words">
+                            {item.name}
+                          </span>
+                          <span className="text-[#6B8279] dark:text-[#93ABA1] shrink-0">({item.percentage}%)</span>
                         </div>
-                        <span className="font-semibold text-slate-800 tabular-nums shrink-0 ml-2">
-                          {displayMoney(item.value)}
+                        <span className="font-bold text-[#1F2E29] dark:text-[#E7F0EC] tabular-nums shrink-0 ml-2">
+                          {formatVND(item.value)}
                         </span>
                       </div>
                     ))}
@@ -246,31 +246,27 @@ export default function Dashboard() {
               )}
             </div>
 
-            {/* 5 Giao dịch gần nhất */}
-            <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 flex flex-col">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-semibold text-slate-800">Giao dịch gần đây</h3>
-                <Link
-                  to="/transactions"
-                  className="text-xs font-semibold text-teal-600 hover:text-teal-700 flex items-center gap-1"
-                >
-                  Xem tất cả
-                  <ArrowRight className="w-3.5 h-3.5" />
+            {/* 5 Giao dịch gần nhất — hiển thị số tiền chi tiết trực tiếp */}
+            <div className="lg:col-span-5 ledger-card p-5 rounded-2xl flex flex-col">
+              <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#ECF2EF] dark:border-[#1E2D28]">
+                <h3 className="text-lg font-bold text-[#1F2E29] dark:text-[#E7F0EC]">Giao dịch gần đây</h3>
+                <Link to="/transactions" className="text-xs font-bold text-[#2D7A63] dark:text-[#5CC9A7] hover:underline">
+                  Xem tất cả →
                 </Link>
               </div>
 
               {recentTransactions.length === 0 ? (
                 <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
-                  <p className="text-sm text-slate-400 mb-3">Chưa có giao dịch trong tháng này</p>
+                  <p className="text-sm text-[#6B8279] dark:text-[#93ABA1] mb-3">Chưa có giao dịch trong tháng này</p>
                   <button
                     onClick={openAddModal}
-                    className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
+                    className="px-4 py-2 rounded-xl bg-[#2D7A63] hover:bg-[#236350] text-white text-xs font-bold"
                   >
                     + Ghi giao dịch đầu tiên
                   </button>
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-[#ECF2EF] dark:divide-[#1E2D28]">
                   {recentTransactions.map((tx) => {
                     const isTransfer = tx.type === 'transfer'
                     return (
@@ -283,10 +279,10 @@ export default function Dashboard() {
                         />
 
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-[#14181F] truncate">
+                          <p className="text-sm font-bold text-[#1F2E29] dark:text-[#E7F0EC] leading-snug break-words">
                             {isTransfer ? 'Chuyển ví' : tx.category_name || 'Chưa phân loại'}
                           </p>
-                          <p className="text-xs text-stone-400 truncate">
+                          <p className="text-xs text-[#6B8279] dark:text-[#93ABA1] truncate">
                             {formatShortDate(tx.transaction_date)} • {tx.wallet_name}
                           </p>
                         </div>
@@ -294,13 +290,14 @@ export default function Dashboard() {
                         <span
                           className={`text-sm font-bold tabular-nums shrink-0 ${
                             isTransfer
-                              ? 'text-blue-700'
+                              ? 'text-blue-600 dark:text-blue-400'
                               : tx.type === 'income'
-                              ? 'text-[#146C43]'
-                              : 'text-rose-600'
+                              ? 'text-[#2D7A63] dark:text-[#5CC9A7]'
+                              : 'text-[#C93B3B] dark:text-[#F06A6A]'
                           }`}
                         >
-                          {displayMoney(tx.amount, isTransfer ? '' : tx.type === 'income' ? '+' : '-')}
+                          {isTransfer ? '' : tx.type === 'income' ? '+' : '-'}
+                          {formatVND(tx.amount)}
                         </span>
                       </div>
                     )
@@ -311,67 +308,77 @@ export default function Dashboard() {
           </div>
 
           {/* Biểu đồ Xu hướng Thu - Chi 6 tháng gần nhất */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-base font-semibold text-slate-800">
-                  Xu hướng Thu – Chi 6 tháng gần nhất
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  So sánh tổng thu nhập và chi tiêu qua từng tháng
-                </p>
-              </div>
+          <div className="ledger-card p-5 rounded-2xl">
+            <div className="mb-4 pb-3 border-b border-[#ECF2EF] dark:border-[#1E2D28]">
+              <h3 className="text-lg font-bold text-[#1F2E29] dark:text-[#E7F0EC]">
+                Xu hướng Thu – Chi 6 tháng gần nhất
+              </h3>
+              <p className="text-xs text-[#6B8279] dark:text-[#93ABA1] mt-0.5">
+                So sánh tổng thu nhập và chi tiêu qua từng tháng
+              </p>
             </div>
 
             {!hasTrendData ? (
-              <div className="py-10 text-center text-sm text-slate-400">
-                Chưa có đủ dữ liệu thu chi trong 6 tháng gần đây để vẽ biểu đồ xu hướng
+              <div className="py-10 text-center text-sm text-[#6B8279] dark:text-[#93ABA1]">
+                Chưa có đủ dữ liệu thu chi trong 6 tháng gần đây
               </div>
             ) : (
               <div className="h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={trends} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke={isDark ? '#253630' : '#E4ECE8'}
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="month"
+                      tick={{ fontSize: 12, fill: isDark ? '#93ABA1' : '#5E746C' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
                     <YAxis
-                      tickFormatter={(v) => (hideBalance ? '••' : formatCompactAxis(v))}
-                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      tickFormatter={formatCompactAxis}
+                      tick={{ fontSize: 11, fill: isDark ? '#93ABA1' : '#5E746C' }}
                       axisLine={false}
                       tickLine={false}
                       width={48}
                     />
                     <Tooltip
                       formatter={(val, name) => [
-                        hideBalance ? '•••••• đ' : formatVND(val),
+                        formatVND(val),
                         name === 'income' ? 'Thu nhập' : 'Chi tiêu',
                       ]}
-                      contentStyle={{ borderRadius: '12px', borderColor: '#E2E8F0', fontSize: '12px' }}
+                      contentStyle={{
+                        borderRadius: '12px',
+                        borderColor: isDark ? '#253630' : '#DCE7E2',
+                        backgroundColor: isDark ? '#141E1B' : '#FFFFFF',
+                        color: isDark ? '#E7F0EC' : '#1F2E29',
+                        fontSize: '13px',
+                      }}
+                      cursor={{ fill: isDark ? 'rgba(92, 201, 167, 0.08)' : 'rgba(45, 122, 99, 0.06)' }}
                     />
                     <Legend
                       formatter={(val) => (val === 'income' ? 'Thu nhập' : 'Chi tiêu')}
-                      wrapperStyle={{ fontSize: '12px' }}
+                      wrapperStyle={{ fontSize: '12px', color: isDark ? '#CBE0D8' : '#1F2E29' }}
                     />
-                    <Bar dataKey="income" fill="#146C43" radius={[6, 6, 0, 0]} maxBarSize={30} />
-                    <Bar dataKey="expense" fill="#E11D48" radius={[6, 6, 0, 0]} maxBarSize={30} />
+                    <Bar dataKey="income" fill={isDark ? '#399B7E' : '#2D7A63'} radius={[6, 6, 0, 0]} maxBarSize={30} />
+                    <Bar dataKey="expense" fill={isDark ? '#E05D5D' : '#D9534F'} radius={[6, 6, 0, 0]} maxBarSize={30} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             )}
           </div>
 
-          {/* Top 3 ngân sách tháng */}
+          {/* Top 3 ngân sách tháng — hiển thị chi tiết trực tiếp */}
           {topBudgets.length > 0 && (
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold text-slate-800">
+            <div className="ledger-card p-5 rounded-2xl space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#ECF2EF] dark:border-[#1E2D28]">
+                <h3 className="text-lg font-bold text-[#1F2E29] dark:text-[#E7F0EC]">
                   Theo dõi ngân sách tháng {month}/{year}
                 </h3>
-                <Link
-                  to="/budgets"
-                  className="text-xs font-semibold text-teal-600 hover:text-teal-700 flex items-center gap-1"
-                >
-                  Chi tiết
-                  <ArrowRight className="w-3.5 h-3.5" />
+                <Link to="/budgets" className="text-xs font-bold text-[#2D7A63] dark:text-[#5CC9A7] hover:underline">
+                  Chi tiết →
                 </Link>
               </div>
 
@@ -379,38 +386,43 @@ export default function Dashboard() {
                 {topBudgets.map((b) => {
                   const barColor =
                     b.status === 'exceeded'
-                      ? 'bg-red-600'
+                      ? 'bg-[#C93B3B] dark:bg-[#F06A6A]'
                       : b.status === 'warning'
                       ? 'bg-amber-500'
-                      : 'bg-green-500'
+                      : 'bg-[#2D7A63] dark:bg-[#399B7E]'
 
                   return (
-                    <div key={b.id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-700 truncate">{b.category_name}</span>
+                    <div
+                      key={b.id}
+                      className="p-4 rounded-xl bg-[#F7FAF8] dark:bg-[#192622] border border-[#DCE7E2] dark:border-[#253630] space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-[#1F2E29] dark:text-[#E7F0EC] leading-snug break-words">
+                          {b.category_name}
+                        </span>
                         <span
-                          className={`font-bold tabular-nums ${
+                          className={`font-bold tabular-nums shrink-0 ${
                             b.status === 'exceeded'
-                              ? 'text-red-600'
+                              ? 'text-[#C93B3B] dark:text-[#F06A6A]'
                               : b.status === 'warning'
-                              ? 'text-amber-600'
-                              : 'text-green-600'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-[#2D7A63] dark:text-[#5CC9A7]'
                           }`}
                         >
                           {b.percentage}%
                         </span>
                       </div>
 
-                      <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                      <div className="w-full h-2 bg-[#E1EBE6] dark:bg-[#253630] rounded-full overflow-hidden">
                         <div
                           className={`h-full rounded-full ${barColor}`}
                           style={{ width: `${Math.min(100, b.percentage)}%` }}
                         />
                       </div>
 
-                      <div className="flex justify-between text-[11px] text-slate-500 tabular-nums">
-                        <span>{displayMoney(b.spent)}</span>
-                        <span>/ {displayMoney(b.amount_limit)}</span>
+                      <div className="flex justify-between text-xs text-[#5E746C] dark:text-[#93ABA1] tabular-nums">
+                        <span>{formatVND(b.spent)}</span>
+                        <span>/ {formatVND(b.amount_limit)}</span>
                       </div>
                     </div>
                   )

@@ -1,16 +1,14 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import {
-  ReceiptText, Trash2, Pencil, ChevronLeft, ChevronRight,
-  Search, SlidersHorizontal, X, Calendar, Tags, Download,
-} from 'lucide-react'
+import { ReceiptText, Search, SlidersHorizontal, X, Calendar } from 'lucide-react'
 import { transactionService } from '../services/transactionService'
 import { walletService } from '../services/walletService'
 import { categoryService } from '../services/categoryService'
 import { useDebounce } from '../hooks/useDebounce'
 import { formatVND, formatDateHeader } from '../utils/format'
 import { CategoryBadge } from '../utils/categoryIcons'
+import RevealableMoney from '../components/ui/RevealableMoney'
 import Skeleton from '../components/ui/Skeleton'
 import EmptyState from '../components/ui/EmptyState'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
@@ -28,7 +26,6 @@ export default function Transactions() {
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [year, setYear] = useState(now.getFullYear())
 
-  // State bộ lọc nâng cao
   const [showFilters, setShowFilters] = useState(false)
   const [searchInput, setSearchInput] = useState('')
   const debouncedSearch = useDebounce(searchInput, 300)
@@ -42,7 +39,6 @@ export default function Transactions() {
   const startRef = useRef(null)
   const endRef = useRef(null)
 
-  // Dữ liệu từ API
   const [transactions, setTransactions] = useState([])
   const [summary, setSummary] = useState({ totalIncome: 0, totalExpense: 0 })
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 })
@@ -53,7 +49,6 @@ export default function Transactions() {
   const [deletingTx, setDeletingTx] = useState(null)
   const [deleting, setDeleting] = useState(false)
 
-  // Tải danh sách ví & danh mục cho dropdown lọc
   useEffect(() => {
     Promise.all([walletService.getAll(), categoryService.getAll()])
       .then(([wInfo, catList]) => {
@@ -63,12 +58,10 @@ export default function Transactions() {
       .catch(() => {})
   }, [refreshKey])
 
-  // Reset về trang 1 mỗi khi đổi điều kiện lọc
   useEffect(() => {
     setPage(1)
   }, [month, year, debouncedSearch, filterType, filterWalletId, filterCategoryId, startDate, endDate])
 
-  // Gọi API danh sách giao dịch
   useEffect(() => {
     setLoading(true)
     const params = {
@@ -112,7 +105,6 @@ export default function Transactions() {
     setEndDate('')
   }
 
-  // Gom nhóm giao dịch theo ngày
   const groupedByDate = useMemo(() => {
     const groups = {}
     for (const tx of transactions) {
@@ -129,8 +121,14 @@ export default function Transactions() {
   const changeMonth = (delta) => {
     let m = month + delta
     let y = year
-    if (m < 1) { m = 12; y -= 1 }
-    if (m > 12) { m = 1; y += 1 }
+    if (m < 1) {
+      m = 12
+      y -= 1
+    }
+    if (m > 12) {
+      m = 1
+      y += 1
+    }
     setMonth(m)
     setYear(y)
   }
@@ -150,76 +148,62 @@ export default function Transactions() {
     }
   }
 
-  const handleExportMonthCsv = async () => {
-    try {
-      const res = await transactionService.exportFile({ format: 'csv', month, year })
-      const url = window.URL.createObjectURL(res.data)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `so-giao-dich-${year}-${String(month).padStart(2, '0')}.csv`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      window.URL.revokeObjectURL(url)
-      toast.success('Đã xuất file CSV')
-    } catch {
-      toast.error('Không xuất được file CSV')
-    }
-  }
-
   return (
     <div className="space-y-4">
-      {/* Header + Bộ chọn tháng */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-bold text-slate-800">Sổ giao dịch</h2>
+      {/* Header Sổ giao dịch sáng sủa */}
+      <section className="ledger-card rounded-2xl px-6 py-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-bold text-[#182920] dark:text-[#E7F0EC]">Sổ giao dịch</h2>
+          <p className="text-xs text-[#6B8074] dark:text-[#93ABA1] mt-0.5">
+            Theo dõi và tìm kiếm chi tiết các khoản thu chi hằng ngày
+          </p>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2">
           <Link
             to="/categories"
-            className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 transition"
+            className="px-3.5 py-2 rounded-xl bg-[#EAF3F0] dark:bg-[#183028] hover:bg-[#DCEBE5] dark:hover:bg-[#1F3D33] border border-[#CBE0D8] dark:border-[#2B4C41] text-xs font-bold text-[#236350] dark:text-[#6EE7B7] transition"
           >
-            <Tags className="w-3.5 h-3.5 text-teal-600" />
-            Danh mục
+            Quản lý danh mục
           </Link>
-          <button
-            type="button"
-            onClick={handleExportMonthCsv}
-            className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 transition"
-            title="Xuất CSV tháng đang xem"
-          >
-            <Download className="w-3.5 h-3.5 text-teal-600" />
-            Xuất CSV
-          </button>
+
           {!startDate && !endDate && (
-            <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
-              <button onClick={() => changeMonth(-1)} className="p-1 hover:bg-slate-100 rounded-lg">
-                <ChevronLeft className="w-4 h-4 text-slate-600" />
+            <div className="flex items-center gap-1.5 bg-[#F6F8F7] dark:bg-[#101815] px-2.5 py-1.5 rounded-xl border border-[#DCE7E2] dark:border-[#253630]">
+              <button
+                onClick={() => changeMonth(-1)}
+                className="px-2 py-0.5 hover:bg-white dark:hover:bg-[#1E312A] rounded-lg text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7]"
+              >
+                ‹
               </button>
-              <span className="text-sm font-semibold text-slate-700 min-w-[100px] text-center">
+              <span className="text-sm font-semibold text-[#1F2E29] dark:text-[#E7F0EC] min-w-[104px] text-center">
                 Tháng {month}/{year}
               </span>
-              <button onClick={() => changeMonth(1)} className="p-1 hover:bg-slate-100 rounded-lg">
-                <ChevronRight className="w-4 h-4 text-slate-600" />
+              <button
+                onClick={() => changeMonth(1)}
+                className="px-2 py-0.5 hover:bg-white dark:hover:bg-[#1E312A] rounded-lg text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7]"
+              >
+                ›
               </button>
             </div>
           )}
         </div>
-      </div>
+      </section>
 
       {/* Thanh tìm kiếm + Nút bật bộ lọc */}
       <div className="flex gap-2">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#6B8279] dark:text-[#8CA49A] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Tìm theo ghi chú hoặc danh mục..."
-            className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:border-teal-600"
+            placeholder="Tìm theo ghi chú hoặc tên danh mục..."
+            className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-white dark:bg-[#141E1B] border border-[#DCE7E2] dark:border-[#253630] text-sm text-[#1F2E29] dark:text-[#E7F0EC] placeholder:text-[#7E968C] focus:outline-none focus:border-[#2D7A63]"
           />
           {searchInput && (
             <button
               onClick={() => setSearchInput('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B8279] dark:text-[#93ABA1] hover:text-[#1F2E29] dark:hover:text-[#E7F0EC]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -228,10 +212,10 @@ export default function Transactions() {
 
         <button
           onClick={() => setShowFilters((v) => !v)}
-          className={`px-3.5 py-2.5 rounded-xl border text-sm font-medium flex items-center gap-2 transition ${
+          className={`px-4 py-2.5 rounded-xl border text-sm font-semibold flex items-center gap-2 transition ${
             showFilters || hasActiveFilter
-              ? 'bg-teal-50 border-teal-200 text-teal-700'
-              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+              ? 'bg-[#2D7A63] border-[#2D7A63] text-white'
+              : 'bg-white dark:bg-[#141E1B] border-[#DCE7E2] dark:border-[#253630] text-[#1F2E29] dark:text-[#E7F0EC] hover:bg-[#F6F8F7] dark:hover:bg-[#1B2823]'
           }`}
         >
           <SlidersHorizontal className="w-4 h-4" />
@@ -241,14 +225,14 @@ export default function Transactions() {
 
       {/* Khung bộ lọc mở rộng */}
       {showFilters && (
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
+        <div className="ledger-card p-4 rounded-2xl space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1">Loại giao dịch</label>
+              <label className="block text-xs font-bold text-[#5E5547] dark:text-[#93ABA1] mb-1">Loại giao dịch</label>
               <select
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-teal-600"
+                className="w-full px-3 py-2 rounded-xl border border-[#DDD3C1] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#13263B] dark:text-[#E7F0EC] focus:outline-none focus:border-[#13263B] dark:focus:border-[#5CC9A7]"
               >
                 <option value="">Tất cả loại</option>
                 <option value="expense">Chi tiêu</option>
@@ -258,29 +242,33 @@ export default function Transactions() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1">Ví / Nguồn tiền</label>
+              <label className="block text-xs font-bold text-[#5E5547] dark:text-[#93ABA1] mb-1">Ví / Nguồn tiền</label>
               <select
                 value={filterWalletId}
                 onChange={(e) => setFilterWalletId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-teal-600"
+                className="w-full px-3 py-2 rounded-xl border border-[#DDD3C1] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#13263B] dark:text-[#E7F0EC] focus:outline-none focus:border-[#13263B] dark:focus:border-[#5CC9A7]"
               >
                 <option value="">Tất cả ví</option>
                 {wallets.map((w) => (
-                  <option key={w.id} value={w.id}>{w.name}</option>
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1">Danh mục</label>
+              <label className="block text-xs font-bold text-[#5E5547] dark:text-[#93ABA1] mb-1">Danh mục</label>
               <select
                 value={filterCategoryId}
                 onChange={(e) => setFilterCategoryId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-teal-600"
+                className="w-full px-3 py-2 rounded-xl border border-[#DDD3C1] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#13263B] dark:text-[#E7F0EC] focus:outline-none focus:border-[#13263B] dark:focus:border-[#5CC9A7]"
               >
                 <option value="">Tất cả danh mục</option>
                 {categories.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
                 ))}
               </select>
             </div>
@@ -288,13 +276,13 @@ export default function Transactions() {
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
             <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1">Từ ngày</label>
+              <label className="block text-xs font-bold text-[#5E5547] dark:text-[#93ABA1] mb-1">Từ ngày</label>
               <div
                 onClick={() => startRef.current?.showPicker?.()}
-                className="flex items-center justify-between px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-700 cursor-pointer hover:border-teal-600 tabular-nums"
+                className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#DDD3C1] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#13263B] dark:text-[#E7F0EC] cursor-pointer hover:border-[#13263B] dark:hover:border-[#5CC9A7] tabular-nums"
               >
                 <span>{formatDisplayDate(startDate)}</span>
-                <Calendar className="w-4 h-4 text-slate-400" />
+                <Calendar className="w-4 h-4 text-[#7C7160] dark:text-[#8CA49A]" />
                 <input
                   ref={startRef}
                   type="date"
@@ -306,13 +294,13 @@ export default function Transactions() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1">Đến ngày</label>
+              <label className="block text-xs font-bold text-[#5E5547] dark:text-[#93ABA1] mb-1">Đến ngày</label>
               <div
                 onClick={() => endRef.current?.showPicker?.()}
-                className="flex items-center justify-between px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-700 cursor-pointer hover:border-teal-600 tabular-nums"
+                className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#DDD3C1] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#13263B] dark:text-[#E7F0EC] cursor-pointer hover:border-[#13263B] dark:hover:border-[#5CC9A7] tabular-nums"
               >
                 <span>{formatDisplayDate(endDate)}</span>
-                <Calendar className="w-4 h-4 text-slate-400" />
+                <Calendar className="w-4 h-4 text-[#7C7160] dark:text-[#8CA49A]" />
                 <input
                   ref={endRef}
                   type="date"
@@ -326,7 +314,7 @@ export default function Transactions() {
             {hasActiveFilter && (
               <button
                 onClick={resetFilters}
-                className="col-span-2 sm:col-span-1 py-2 px-3 rounded-xl text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 transition"
+                className="col-span-2 sm:col-span-1 py-2 px-3 rounded-xl text-xs font-bold text-[#9E2A2B] dark:text-[#F06A6A] bg-rose-50 dark:bg-red-950/40 hover:bg-rose-100 dark:hover:bg-red-950/60 border border-rose-200 dark:border-red-900/50 transition"
               >
                 Đặt lại bộ lọc
               </button>
@@ -335,22 +323,34 @@ export default function Transactions() {
         </div>
       )}
 
-      {/* Dải tổng hợp Thu / Chi của kết quả đang lọc */}
-      <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-        <span className="text-slate-500">
-          Tìm thấy <strong className="text-slate-800">{pagination.total}</strong> giao dịch
+      {/* Dải tổng hợp Thu / Chi — mỗi mục có con mắt riêng */}
+      <div className="ledger-card px-4 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-sm">
+        <span className="text-[#5E5547] dark:text-[#93ABA1]">
+          Tìm thấy <strong className="text-[#13263B] dark:text-[#E7F0EC]">{pagination.total}</strong> giao dịch
         </span>
-        <div className="flex gap-4 tabular-nums">
-          <span className="text-slate-500">
-            Thu: <strong className="text-green-600">+{formatVND(summary.totalIncome)}</strong>
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="inline-flex items-center gap-1.5 text-[#5E5547] dark:text-[#93ABA1]">
+            Thu:
+            <RevealableMoney
+              amount={summary.totalIncome}
+              prefix="+"
+              className="font-bold text-[#1B5E3F] dark:text-[#5CC9A7]"
+              iconSize="w-3.5 h-3.5"
+            />
           </span>
-          <span className="text-slate-500">
-            Chi: <strong className="text-red-600">-{formatVND(summary.totalExpense)}</strong>
+          <span className="inline-flex items-center gap-1.5 text-[#5E5547] dark:text-[#93ABA1]">
+            Chi:
+            <RevealableMoney
+              amount={summary.totalExpense}
+              prefix="-"
+              className="font-bold text-[#9E2A2B] dark:text-[#F06A6A]"
+              iconSize="w-3.5 h-3.5"
+            />
           </span>
         </div>
       </div>
 
-      {/* Danh sách giao dịch gom nhóm theo ngày */}
+      {/* Danh sách giao dịch gom nhóm theo ngày — mỗi dòng có con mắt riêng */}
       {loading ? (
         <Skeleton rows={4} />
       ) : groupedByDate.length === 0 ? (
@@ -368,22 +368,26 @@ export default function Transactions() {
       ) : (
         <div className="space-y-4">
           {groupedByDate.map((group) => (
-            <div key={group.date} className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-700">{formatDateHeader(group.date)}</span>
-                <div className="flex gap-3 tabular-nums">
-                  {group.income > 0 && <span className="text-green-600 font-medium">+{formatVND(group.income)}</span>}
-                  {group.expense > 0 && <span className="text-red-600 font-medium">-{formatVND(group.expense)}</span>}
+            <div key={group.date} className="ledger-card rounded-2xl overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#F6F8F7] dark:bg-[#192622] border-b border-[#E4ECE8] dark:border-[#253630] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[#1F2E29] dark:text-[#E7F0EC]">{formatDateHeader(group.date)}</span>
+                <div className="flex items-center gap-3 tabular-nums">
+                  {group.income > 0 && (
+                    <span className="text-[#2D7A63] dark:text-[#5CC9A7] font-bold">+{formatVND(group.income)}</span>
+                  )}
+                  {group.expense > 0 && (
+                    <span className="text-[#C93B3B] dark:text-[#F06A6A] font-bold">-{formatVND(group.expense)}</span>
+                  )}
                 </div>
               </div>
 
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-[#ECF2EF] dark:divide-[#1E2D28]">
                 {group.items.map((tx) => {
                   const isTransfer = tx.type === 'transfer'
                   return (
                     <div
                       key={tx.id}
-                      className="px-4 py-3 flex items-start sm:items-center gap-3 hover:bg-stone-50/70 transition"
+                      className="px-4 py-3.5 flex items-start sm:items-center gap-3 hover:bg-[#F8FAF9] dark:hover:bg-[#192622] transition"
                     >
                       <CategoryBadge
                         icon={tx.category_icon}
@@ -393,22 +397,23 @@ export default function Transactions() {
                       />
 
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-[#14181F] leading-snug break-words">
+                        <p className="text-[15px] font-bold text-[#1F2E29] dark:text-[#E7F0EC] leading-snug break-words">
                           {isTransfer ? 'Chuyển tiền giữa các ví' : tx.category_name || 'Chưa phân loại'}
                         </p>
-                        <p className="text-xs text-stone-500 leading-snug break-words mt-0.5">
-                          {tx.wallet_name}{tx.note ? ` • ${tx.note}` : ''}
+                        <p className="text-xs text-[#6B8279] dark:text-[#93ABA1] leading-snug break-words mt-0.5">
+                          {tx.wallet_name}
+                          {tx.note ? ` • ${tx.note}` : ''}
                         </p>
                       </div>
 
                       <div className="text-right shrink-0">
                         <p
-                          className={`text-sm font-bold tabular-nums ${
+                          className={`text-sm sm:text-[15px] font-bold tabular-nums ${
                             isTransfer
-                              ? 'text-blue-700'
+                              ? 'text-blue-600 dark:text-blue-400'
                               : tx.type === 'income'
-                              ? 'text-[#146C43]'
-                              : 'text-rose-600'
+                              ? 'text-[#2D7A63] dark:text-[#5CC9A7]'
+                              : 'text-[#C93B3B] dark:text-[#F06A6A]'
                           }`}
                         >
                           {isTransfer ? '' : tx.type === 'income' ? '+' : '-'}
@@ -421,18 +426,16 @@ export default function Transactions() {
                           {!isTransfer && (
                             <button
                               onClick={() => openEditModal(tx)}
-                              className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg"
-                              title="Sửa"
+                              className="px-2 py-1 text-xs font-semibold text-[#5E746C] dark:text-[#93ABA1] hover:text-[#2D7A63] dark:hover:text-[#5CC9A7] hover:bg-[#EAF3F0] dark:hover:bg-[#1B332B] rounded-lg"
                             >
-                              <Pencil className="w-4 h-4" />
+                              Sửa
                             </button>
                           )}
                           <button
                             onClick={() => setDeletingTx(tx)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
-                            title={isTransfer ? 'Hoàn tác chuyển ví' : 'Xóa'}
+                            className="px-2 py-1 text-xs font-semibold text-[#C93B3B] dark:text-[#F06A6A] hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            Xóa
                           </button>
                         </div>
                       )}
@@ -443,23 +446,22 @@ export default function Transactions() {
             </div>
           ))}
 
-          {/* Điều hướng phân trang */}
           {pagination.totalPages > 1 && (
             <div className="flex items-center justify-center gap-3 pt-2">
               <button
                 disabled={page <= 1}
                 onClick={() => setPage((p) => p - 1)}
-                className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600 disabled:opacity-40 hover:bg-slate-50"
+                className="px-4 py-2 rounded-xl bg-[#FFFDF8] dark:bg-[#141E1B] border border-[#DDD3C1] dark:border-[#253630] text-xs font-bold text-[#13263B] dark:text-[#E7F0EC] disabled:opacity-40 hover:bg-[#FAF6EE] dark:hover:bg-[#1B2823]"
               >
                 Trang trước
               </button>
-              <span className="text-xs font-medium text-slate-600">
+              <span className="text-xs font-semibold text-[#5E5547] dark:text-[#93ABA1]">
                 Trang {pagination.page} / {pagination.totalPages}
               </span>
               <button
                 disabled={page >= pagination.totalPages}
                 onClick={() => setPage((p) => p + 1)}
-                className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600 disabled:opacity-40 hover:bg-slate-50"
+                className="px-4 py-2 rounded-xl bg-[#FFFDF8] dark:bg-[#141E1B] border border-[#DDD3C1] dark:border-[#253630] text-xs font-bold text-[#13263B] dark:text-[#E7F0EC] disabled:opacity-40 hover:bg-[#FAF6EE] dark:hover:bg-[#1B2823]"
               >
                 Trang sau
               </button>
