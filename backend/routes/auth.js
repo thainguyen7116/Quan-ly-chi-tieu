@@ -6,7 +6,7 @@ const { z } = require('zod')
 const { db, runTransaction } = require('../db')
 const authMiddleware = require('../middleware/auth')
 const validate = require('../middleware/validate')
-const { sendPasswordResetEmail } = require('../utils/mailer')
+const { sendPasswordResetOtpEmail } = require('../utils/mailer')
 
 const router = express.Router()
 
@@ -54,8 +54,16 @@ const forgotPasswordSchema = z.object({
     .email('Email không đúng định dạng'),
 })
 
-const resetPasswordSchema = z.object({
-  token: z.string({ message: 'Thiếu mã xác nhận' }).trim().min(10, 'Mã xác nhận không hợp lệ'),
+const resetPasswordOtpSchema = z.object({
+  email: z
+    .string({ message: 'Vui lòng nhập email' })
+    .trim()
+    .toLowerCase()
+    .email('Email không đúng định dạng'),
+  otp: z
+    .string({ message: 'Vui lòng nhập mã OTP 6 số' })
+    .trim()
+    .regex(/^\d{6}$/, 'Mã OTP phải gồm đúng 6 chữ số'),
   new_password: z
     .string({ message: 'Vui lòng nhập mật khẩu mới' })
     .min(6, 'Mật khẩu mới phải có ít nhất 6 ký tự')
@@ -82,7 +90,9 @@ const preferencesSchema = z.object({
 })
 
 const deleteAccountSchema = z.object({
-  password: z.string({ message: 'Vui lòng nhập mật khẩu xác nhận' }).min(1, 'Vui lòng nhập mật khẩu xác nhận'),
+  password: z
+    .string({ message: 'Vui lòng nhập mật khẩu xác nhận' })
+    .min(1, 'Vui lòng nhập mật khẩu xác nhận'),
 })
 
 function serializeUser(row) {
@@ -93,7 +103,7 @@ function serializeUser(row) {
     email: row.email,
     currency: row.currency || 'VND',
     cycle_start_day: row.cycle_start_day ?? 1,
-    hide_balance: Boolean(row.hide_balance),
+    hide_balance: row.hide_balance === undefined ? true : Boolean(row.hide_balance),
     created_at: row.created_at,
   }
 }
@@ -101,7 +111,8 @@ function serializeUser(row) {
 function getSafeUserById(userId) {
   const row = db
     .prepare(
-      'SELECT id, full_name, email, currency, cycle_start_day, hide_balance, created_at FROM users WHERE id = ?'
+      `SELECT id, full_name, email, currency, cycle_start_day, hide_balance, created_at
+       FROM users WHERE id = ?`
     )
     .get(userId)
   return serializeUser(row)
@@ -115,8 +126,8 @@ function signAuthToken(user) {
   )
 }
 
-function hashResetToken(rawToken) {
-  return crypto.createHash('sha256').update(rawToken).digest('hex')
+function hashOtp(otp) {
+  return crypto.createHash('sha256').update(String(otp)).digest('hex')
 }
 
 // 1. Đăng ký tài khoản + tự động tạo 2 ví mặc định trong 1 transaction
@@ -127,7 +138,7 @@ router.post('/register', validate(registerSchema), (req, res, next) => {
   try {
     const userId = runTransaction(() => {
       const userRes = db
-        .prepare('INSERT INTO users (full_name, email, password_hash) VALUES (?, ?, ?)')
+        .prepare('INSERT INTO users (full_name, email, password_hash, hide_balance) VALUES (?, ?, ?, 1)')
         .run(fullName, email, passwordHash)
 
       const newUserId = Number(userRes.lastInsertRowid)
@@ -135,7 +146,7 @@ router.post('/register', validate(registerSchema), (req, res, next) => {
       const insertWallet = db.prepare(
         'INSERT INTO wallets (user_id, name, type, balance, icon, color) VALUES (?, ?, ?, 0, ?, ?)'
       )
-      insertWallet.run(newUserId, 'Tiền mặt', 'cash', 'banknote', '#16A34A')
+      insertWallet.run(newUserId, 'Tiền mặt', 'cash', 'banknote', '#2D7A63')
       insertWallet.run(newUserId, 'Ngân hàng', 'bank', 'landmark', '#2563EB')
 
       return newUserId
@@ -156,7 +167,7 @@ router.post('/register', validate(registerSchema), (req, res, next) => {
   }
 })
 
-// 2. Đăng nhập
+// 2. Đăng nhập bằng Email & Mật khẩu
 router.post('/login', validate(loginSchema), (req, res) => {
   const { email, password } = req.body
 
@@ -166,7 +177,6 @@ router.post('/login', validate(loginSchema), (req, res) => {
   }
 
   const token = signAuthToken(user)
-
   res.json({
     success: true,
     token,
@@ -174,69 +184,82 @@ router.post('/login', validate(loginSchema), (req, res) => {
   })
 })
 
-// 3. Quên mật khẩu - tạo link đặt lại có hiệu lực 15 phút
+// 3. Quên mật khẩu - gửi OTP 6 số về Email
 router.post('/forgot-password', validate(forgotPasswordSchema), async (req, res, next) => {
   try {
     const { email } = req.body
     const genericMessage =
-      'Nếu email tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu đã được gửi.'
+      'Nếu email tồn tại trong hệ thống, mã OTP 6 số đã được gửi về hộp thư của bạn.'
 
     const user = db.prepare('SELECT id, full_name, email FROM users WHERE email = ?').get(email)
     if (!user) {
       return res.json({ success: true, message: genericMessage })
     }
 
-    const rawToken = crypto.randomBytes(32).toString('hex')
-    const tokenHash = hashResetToken(rawToken)
-    const expiresAt = Date.now() + 15 * 60 * 1000 // 15 phút
+    const otp = String(crypto.randomInt(100000, 1000000))
+    const otpHash = hashOtp(otp)
+    const expiresAt = Date.now() + 5 * 60 * 1000
 
     runTransaction(() => {
-      db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(user.id)
+      db.prepare('DELETE FROM password_reset_otps WHERE user_id = ?').run(user.id)
       db.prepare(
-        'INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)'
-      ).run(user.id, tokenHash, expiresAt)
+        `INSERT INTO password_reset_otps (user_id, channel, target, otp_hash, attempts, expires_at)
+         VALUES (?, 'email', ?, ?, 0, ?)`
+      ).run(user.id, email, otpHash, expiresAt)
     })
 
-    const clientBaseUrl = (process.env.CLIENT_URL || 'http://localhost:5173')
-      .split(',')
-      .map((u) => u.trim().replace(/\/+$/, ''))
-      .filter(Boolean)[0]
-
-    const resetUrl = `${clientBaseUrl}/reset-password?token=${rawToken}`
-    const mailResult = await sendPasswordResetEmail({
+    await sendPasswordResetOtpEmail({
       to: user.email,
       fullName: user.full_name,
-      resetUrl,
+      otp,
     })
 
-    const response = { success: true, message: genericMessage }
-    if (!mailResult.sent && process.env.NODE_ENV !== 'production') {
-      response.dev_reset_url = resetUrl
-    }
-
-    res.json(response)
+    res.json({ success: true, message: genericMessage })
   } catch (err) {
     next(err)
   }
 })
 
-// 4. Đặt lại mật khẩu bằng token
-router.post('/reset-password', validate(resetPasswordSchema), (req, res, next) => {
+// 4. Đặt lại mật khẩu bằng mã OTP 6 số
+router.post('/reset-password', validate(resetPasswordOtpSchema), (req, res, next) => {
   try {
-    const { token, new_password } = req.body
-    const tokenHash = hashResetToken(token)
+    const { email, otp, new_password } = req.body
+    const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email)
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: 'Mã OTP không chính xác hoặc đã hết hạn',
+      })
+    }
 
     const record = db
       .prepare(
-        `SELECT id, user_id FROM password_reset_tokens
-         WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`
+        `SELECT * FROM password_reset_otps
+         WHERE user_id = ? AND used_at IS NULL
+         ORDER BY id DESC LIMIT 1`
       )
-      .get(tokenHash, Date.now())
+      .get(user.id)
 
-    if (!record) {
+    if (!record || record.expires_at <= Date.now()) {
       return res.status(400).json({
         success: false,
-        message: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn',
+        message: 'Mã OTP đã hết hạn, vui lòng yêu cầu mã mới',
+      })
+    }
+
+    if (record.attempts >= 5) {
+      return res.status(400).json({
+        success: false,
+        message: 'Bạn đã nhập sai quá 5 lần, vui lòng yêu cầu mã OTP mới',
+      })
+    }
+
+    if (hashOtp(otp) !== record.otp_hash) {
+      db.prepare('UPDATE password_reset_otps SET attempts = attempts + 1 WHERE id = ?').run(record.id)
+      return res.status(400).json({
+        success: false,
+        message: 'Mã OTP không chính xác',
       })
     }
 
@@ -245,8 +268,8 @@ router.post('/reset-password', validate(resetPasswordSchema), (req, res, next) =
     runTransaction(() => {
       db.prepare(
         'UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?'
-      ).run(newHash, record.user_id)
-      db.prepare('UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?').run(
+      ).run(newHash, user.id)
+      db.prepare('UPDATE password_reset_otps SET used_at = CURRENT_TIMESTAMP WHERE id = ?').run(
         record.id
       )
     })
@@ -260,7 +283,7 @@ router.post('/reset-password', validate(resetPasswordSchema), (req, res, next) =
   }
 })
 
-// 5. Lấy thông tin người dùng hiện tại (Frontend gọi khi F5 tải lại trang)
+// 5. Lấy thông tin người dùng hiện tại
 router.get('/me', authMiddleware, (req, res) => {
   const user = getSafeUserById(req.user.id)
   if (!user) {
@@ -269,7 +292,7 @@ router.get('/me', authMiddleware, (req, res) => {
   res.json({ success: true, user })
 })
 
-// 6. Đổi mật khẩu (tăng token_version để vô hiệu hóa phiên cũ trên thiết bị khác)
+// 6. Đổi mật khẩu
 router.put('/password', authMiddleware, validate(changePasswordSchema), (req, res, next) => {
   try {
     const { current_password, new_password } = req.body
@@ -305,7 +328,7 @@ router.put('/password', authMiddleware, validate(changePasswordSchema), (req, re
   }
 })
 
-// 7. PUT /api/auth/profile - Cập nhật họ tên hiển thị
+// 7. Cập nhật họ tên hiển thị
 router.put('/profile', authMiddleware, validate(profileSchema), (req, res, next) => {
   try {
     const { full_name: fullName } = req.body
@@ -317,7 +340,7 @@ router.put('/profile', authMiddleware, validate(profileSchema), (req, res, next)
   }
 })
 
-// 8. PUT /api/auth/preferences - Cập nhật tùy chọn hiển thị & chu kỳ
+// 8. Cập nhật tùy chọn
 router.put('/preferences', authMiddleware, validate(preferencesSchema), (req, res, next) => {
   try {
     const current = db
@@ -331,7 +354,7 @@ router.put('/preferences', authMiddleware, validate(preferencesSchema), (req, re
     const nextCurrency = req.body.currency ?? current.currency ?? 'VND'
     const nextCycleStartDay = req.body.cycle_start_day ?? current.cycle_start_day ?? 1
     const nextHideBalance =
-      req.body.hide_balance !== undefined ? (req.body.hide_balance ? 1 : 0) : current.hide_balance ?? 0
+      req.body.hide_balance !== undefined ? (req.body.hide_balance ? 1 : 0) : current.hide_balance ?? 1
 
     db.prepare(
       'UPDATE users SET currency = ?, cycle_start_day = ?, hide_balance = ? WHERE id = ?'
@@ -343,7 +366,7 @@ router.put('/preferences', authMiddleware, validate(preferencesSchema), (req, re
   }
 })
 
-// 9. POST /api/auth/logout-all - Đăng xuất khỏi tất cả các thiết bị khác
+// 9. Đăng xuất khỏi các thiết bị khác
 router.post('/logout-all', authMiddleware, (req, res, next) => {
   try {
     const user = db.prepare('SELECT id, email, token_version FROM users WHERE id = ?').get(req.user.id)
@@ -365,7 +388,7 @@ router.post('/logout-all', authMiddleware, (req, res, next) => {
   }
 })
 
-// 10. DELETE /api/auth/account - Xóa vĩnh viễn tài khoản
+// 10. Xóa vĩnh viễn tài khoản
 router.delete('/account', authMiddleware, validate(deleteAccountSchema), (req, res, next) => {
   try {
     const { password } = req.body

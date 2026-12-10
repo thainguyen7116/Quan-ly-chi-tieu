@@ -99,12 +99,15 @@ db.exec(`
   )
 `)
 
-// 6. Bảng password_reset_tokens (cho luồng Quên mật khẩu)
+// 6. Bảng password_reset_otps (OTP 6 số gửi qua Email hoặc SMS)
 db.exec(`
-  CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  CREATE TABLE IF NOT EXISTS password_reset_otps (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
-    token_hash TEXT NOT NULL,
+    channel TEXT NOT NULL CHECK(channel IN ('email', 'sms')),
+    target TEXT NOT NULL,
+    otp_hash TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
     expires_at INTEGER NOT NULL,
     used_at TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -113,8 +116,8 @@ db.exec(`
 `)
 
 db.exec(`
-  CREATE INDEX IF NOT EXISTS idx_password_reset_token_hash
-  ON password_reset_tokens(token_hash)
+  CREATE INDEX IF NOT EXISTS idx_password_reset_otps_user
+  ON password_reset_otps(user_id, created_at DESC)
 `)
 
 db.exec(`
@@ -132,8 +135,20 @@ function ensureColumn(table, column, definition) {
 
 ensureColumn('users', 'token_version', 'INTEGER NOT NULL DEFAULT 0')
 ensureColumn('users', 'cycle_start_day', 'INTEGER NOT NULL DEFAULT 1')
-ensureColumn('users', 'hide_balance', 'INTEGER NOT NULL DEFAULT 0')
+ensureColumn('users', 'hide_balance', 'INTEGER NOT NULL DEFAULT 1')
+ensureColumn('users', 'phone', 'TEXT')
+ensureColumn('users', 'auth_provider', "TEXT NOT NULL DEFAULT 'local'")
+ensureColumn('users', 'provider_id', 'TEXT')
 ensureColumn('transactions', 'to_wallet_id', 'INTEGER REFERENCES wallets(id) ON DELETE RESTRICT')
+
+db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique
+  ON users(phone) WHERE phone IS NOT NULL
+`)
+db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_unique
+  ON users(auth_provider, provider_id) WHERE provider_id IS NOT NULL
+`)
 
 // Danh mục mặc định (chỉnh tên danh mục tại đây)
 const defaultCategories = [

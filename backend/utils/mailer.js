@@ -1,47 +1,55 @@
-// Helper gửi email đặt lại mật khẩu (hỗ trợ Resend API, fallback log console khi chạy local)
-async function sendPasswordResetEmail({ to, fullName, resetUrl }) {
-  const apiKey = process.env.RESEND_API_KEY
-  const from = process.env.MAIL_FROM || 'So Chi Tieu <onboarding@resend.dev>'
+const nodemailer = require('nodemailer')
 
-  if (!apiKey) {
-    console.log(`[MAIL-DEV] Link đặt lại mật khẩu cho ${to}: ${resetUrl}`)
-    return { sent: false, mode: 'console' }
-  }
-
-  const html = `
-    <div style="font-family: system-ui, -apple-system, sans-serif; max-width: 520px; margin: 0 auto; color: #1e293b;">
-      <h2 style="color: #0f766e;">Đặt lại mật khẩu - Sổ Chi Tiêu</h2>
-      <p>Xin chào ${fullName || 'bạn'},</p>
-      <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn. Bấm nút bên dưới để tạo mật khẩu mới (liên kết có hiệu lực trong <strong>15 phút</strong>):</p>
-      <p style="margin: 24px 0;">
-        <a href="${resetUrl}" style="background: #0d9488; color: #ffffff; padding: 12px 20px; border-radius: 10px; text-decoration: none; font-weight: 600;">
-          Đặt lại mật khẩu
-        </a>
-      </p>
-      <p style="font-size: 13px; color: #64748b;">Nếu bạn không yêu cầu thao tác này, hãy bỏ qua email này. Mật khẩu hiện tại của bạn vẫn an toàn.</p>
+function buildOtpHtml({ fullName, otp }) {
+  return `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #1F2E29; background: #F6F8F7; padding: 28px; border: 1px solid #DCE7E2; border-radius: 14px;">
+      <h2 style="margin: 0 0 12px; color: #2D7A63; font-size: 20px;">Mã xác nhận đặt lại mật khẩu</h2>
+      <p style="margin: 0 0 16px; line-height: 1.6;">Xin chào ${fullName || 'bạn'},</p>
+      <p style="margin: 0 0 16px; line-height: 1.6;">Mã OTP gồm 6 chữ số để đặt lại mật khẩu tài khoản <strong>Sổ Chi Tiêu</strong> của bạn là:</p>
+      <div style="text-align: center; margin: 24px 0; padding: 16px; background: #2D7A63; color: #FFFFFF; font-size: 32px; letter-spacing: 10px; font-weight: 700; border-radius: 12px;">
+        ${otp}
+      </div>
+      <p style="font-size: 13px; color: #5E746C; margin: 0;">Mã có hiệu lực trong <strong>5 phút</strong>. Tuyệt đối không chia sẻ mã này cho bất kỳ ai.</p>
     </div>
   `
-
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from,
-      to: [to],
-      subject: 'Đặt lại mật khẩu - Sổ Chi Tiêu',
-      html,
-    }),
-  })
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '')
-    throw new Error(`Gửi email thất bại (${res.status}): ${errText}`)
-  }
-
-  return { sent: true, mode: 'resend' }
 }
 
-module.exports = { sendPasswordResetEmail }
+// Bắt buộc gửi mã OTP 6 số trực tiếp về hộp thư Gmail của người dùng (không bao giờ trả OTP ra màn hình web)
+async function sendPasswordResetOtpEmail({ to, fullName, otp }) {
+  const gmailUser = process.env.GMAIL_USER?.trim()
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, '')
+
+  if (!gmailUser || !gmailPass) {
+    const err = new Error(
+      'Máy chủ chưa điền GMAIL_APP_PASSWORD trong backend/.env nên chưa thể gửi mã OTP về Gmail.'
+    )
+    err.status = 503
+    throw err
+  }
+
+  const transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: { user: gmailUser, pass: gmailPass },
+  })
+
+  try {
+    await transporter.sendMail({
+      from: `Sổ Chi Tiêu <${gmailUser}>`,
+      to,
+      subject: `${otp} là mã xác nhận đặt lại mật khẩu - Sổ Chi Tiêu`,
+      html: buildOtpHtml({ fullName, otp }),
+    })
+    return { sent: true, mode: 'gmail' }
+  } catch (err) {
+    if (err.code === 'EAUTH') {
+      const authErr = new Error(
+        'Xác thực Gmail gửi OTP thất bại. Vui lòng kiểm tra lại GMAIL_USER và Mật khẩu ứng dụng (GMAIL_APP_PASSWORD).'
+      )
+      authErr.status = 500
+      throw authErr
+    }
+    throw err
+  }
+}
+
+module.exports = { sendPasswordResetOtpEmail }
