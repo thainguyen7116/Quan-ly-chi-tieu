@@ -13,10 +13,16 @@
  */
 // === 1. Kết nối SQLite & cấu hình Transaction ===
 const { DatabaseSync } = require('node:sqlite')
+const fs = require('fs')
 const path = require('path')
 
-// Mở (hoặc tự tạo mới nếu chưa có) file cơ sở dữ liệu SQLite ngay trong thư mục backend/
-const db = new DatabaseSync(path.join(__dirname, 'expenses.db'))
+// Mở (hoặc tự tạo mới nếu chưa có) file cơ sở dữ liệu SQLite.
+// Hỗ trợ cấu hình DB_PATH qua biến môi trường khi deploy lên server có ổ đĩa lưu trữ bền vững (VD: /data/expenses.db)
+const dbPath = process.env.DB_PATH
+  ? path.resolve(process.env.DB_PATH)
+  : path.join(__dirname, 'expenses.db')
+fs.mkdirSync(path.dirname(dbPath), { recursive: true })
+const db = new DatabaseSync(dbPath)
 
 // Bật kiểm tra toàn vẹn khóa ngoại (FOREIGN KEY) và chế độ WAL (Write-Ahead Logging) giúp đọc/ghi đồng thời mượt hơn
 db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;')
