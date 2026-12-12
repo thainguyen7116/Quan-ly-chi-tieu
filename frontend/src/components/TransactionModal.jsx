@@ -1,14 +1,36 @@
+/**
+ * ============================================================================
+ * TransactionModal.jsx — Modal Ghi mới / Chỉnh sửa giao dịch Thu & Chi
+ * ============================================================================
+ * Luồng hoạt động chính:
+ *  1. Khi mở modal (`isOpen`), tải song song danh sách Ví và Danh mục.
+ *     - Nếu có `editingTx`: điền sẵn dữ liệu cũ vào form.
+ *     - Nếu thêm mới: mặc định chọn Chi tiêu, ví đầu tiên, danh mục đầu tiên và hôm nay.
+ *  2. Mỗi khi đổi `date`, tải kế hoạch ngân sách của tháng/năm đó (`budgetService.getAll`)
+ *     để tính `liveBudgetPreview` — cảnh báo ngay khi người dùng đang gõ số tiền.
+ *  3. Hỗ trợ thêm/xóa nhanh danh mục chi tiêu riêng ngay trong modal mà không cần rời trang.
+ *  4. Khi bấm Lưu:
+ *     - Gọi `transactionService.create` hoặc `.update`.
+ *     - Kiểm tra `saved.alerts` (`budgetAlert`, `incomeAlert`) do backend trả về
+ *       để bật toast cảnh báo nếu vượt kế hoạch tháng hoặc vượt thu nhập.
+ *     - Gọi `onSuccess()` (tức `triggerRefresh` của AppLayout) để mọi màn hình tự đồng bộ.
+ */
+
 import { useEffect, useState, useRef } from 'react'
 import toast from 'react-hot-toast'
-import { Calendar, Plus, X } from 'lucide-react'
+import { AlertTriangle, Calendar, Plus, X } from 'lucide-react'
 import Modal from './ui/Modal'
 import CurrencyInput from './ui/CurrencyInput'
 import { CategoryBadge } from '../utils/categoryIcons'
-import { getTodayISO } from '../utils/format'
+import { formatVND, getTodayISO } from '../utils/format'
 import { walletService } from '../services/walletService'
 import { categoryService } from '../services/categoryService'
 import { transactionService } from '../services/transactionService'
+import { budgetService } from '../services/budgetService'
 
+// ==================== HẰNG SỐ & HÀM PHỤ ====================
+
+// Bảng 8 màu gợi ý khi người dùng tự tạo nhanh một mục chi tiêu riêng ngay trong modal
 const CUSTOM_CATEGORY_COLORS = [
   '#0D9488',
   '#EF4444',
@@ -20,6 +42,7 @@ const CUSTOM_CATEGORY_COLORS = [
   '#64748B',
 ]
 
+// Chuyển chuỗi ngày chuẩn ISO (`YYYY-MM-DD`) sang định dạng hiển thị Việt Nam (`DD/MM/YYYY`)
 const formatDisplayDate = (isoDate) => {
   if (!isoDate) return ''
   const [y, m, d] = isoDate.split('-')
@@ -27,27 +50,39 @@ const formatDisplayDate = (isoDate) => {
 }
 
 export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess }) {
-  const [type, setType] = useState('expense')
-  const [amount, setAmount] = useState('')
-  const [walletId, setWalletId] = useState('')
-  const [categoryId, setCategoryId] = useState('')
-  const [date, setDate] = useState(getTodayISO())
-  const [note, setNote] = useState('')
+  // ==================== STATE & REF ====================
 
-  const [wallets, setWallets] = useState([])
-  const [categories, setCategories] = useState([])
-  const [submitting, setSubmitting] = useState(false)
+  // Các trường dữ liệu chính của biểu mẫu giao dịch
+  const [type, setType] = useState('expense')            // Loại giao dịch: 'expense' (Chi tiêu) hoặc 'income' (Thu nhập)
+  const [amount, setAmount] = useState('')               // Số tiền giao dịch (số nguyên VND hoặc chuỗi rỗng khi chưa nhập)
+  const [walletId, setWalletId] = useState('')           // ID ví tiền áp dụng cho giao dịch
+  const [categoryId, setCategoryId] = useState('')       // ID danh mục thu/chi đang được chọn
+  const [date, setDate] = useState(getTodayISO())        // Ngày giao dịch theo định dạng ISO `YYYY-MM-DD`
+  const [note, setNote] = useState('')                   // Ghi chú hoặc nội dung chi tiết cho giao dịch
 
-  // State thêm mục chi tiêu riêng
-  const [showAddCategory, setShowAddCategory] = useState(false)
-  const [newCategoryName, setNewCategoryName] = useState('')
-  const [newCategoryColor, setNewCategoryColor] = useState(CUSTOM_CATEGORY_COLORS[0])
-  const [creatingCategory, setCreatingCategory] = useState(false)
+  // Dữ liệu tham chiếu tải từ backend và cờ trạng thái gửi form
+  const [wallets, setWallets] = useState([])             // Danh sách ví của người dùng
+  const [categories, setCategories] = useState([])       // Toàn bộ danh mục (cả mặc định lẫn cá nhân)
+  const [monthBudgets, setMonthBudgets] = useState([])   // Danh sách hạn mức ngân sách của tháng tương ứng với `date`
+  const [submitting, setSubmitting] = useState(false)    // Khóa nút Lưu trong lúc chờ API tạo/cập nhật phản hồi
 
-  const dateInputRef = useRef(null)
-  const noteInputRef = useRef(null)
-  const newCategoryInputRef = useRef(null)
+  // Nhóm state phục vụ form tạo nhanh mục chi tiêu cá nhân ngay trong modal
+  const [showAddCategory, setShowAddCategory] = useState(false)                   // Bật/tắt khung thêm mục chi tiêu riêng
+  const [newCategoryName, setNewCategoryName] = useState('')                      // Tên mục chi tiêu mới đang nhập
+  const [newCategoryColor, setNewCategoryColor] = useState(CUSTOM_CATEGORY_COLORS[0]) // Màu huy hiệu của mục mới
+  const [creatingCategory, setCreatingCategory] = useState(false)                 // Trạng thái đang gọi API tạo danh mục
 
+  // Các ref thao tác trực tiếp với DOM
+  const dateInputRef = useRef(null)        // Trỏ tới `<input type="date">` ẩn để gọi `.showPicker()` khi bấm vào ô ngày
+  const noteInputRef = useRef(null)        // Trỏ tới ô ghi chú để tự focus khi chọn danh mục "Chi tiêu khác"
+  const newCategoryInputRef = useRef(null) // Trỏ tới ô nhập tên mục chi tiêu mới để tự focus khi mở khung thêm
+
+  // ==================== EFFECT ====================
+
+  // Effect 1: Kích hoạt mỗi khi mở modal (`isOpen`) hoặc đổi giao dịch cần sửa (`editingTx`).
+  // Bước 1: Gọi song song API lấy danh sách Ví và Danh mục.
+  // Bước 2: Reset trạng thái khung tạo mục chi nhanh và nạp danh sách mới vào state.
+  // Bước 3: Nếu có `editingTx` -> điền sẵn dữ liệu cũ để chỉnh sửa; ngược lại -> đặt giá trị mặc định cho giao dịch mới.
   useEffect(() => {
     if (!isOpen) return
 
@@ -60,6 +95,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
         setCategories(catData)
 
         if (editingTx) {
+          // Chế độ chỉnh sửa: đổ toàn bộ thông tin từ bản ghi cũ lên form
           setType(editingTx.type)
           setAmount(editingTx.amount)
           setWalletId(editingTx.wallet_id)
@@ -67,6 +103,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
           setDate(editingTx.transaction_date)
           setNote(editingTx.note || '')
         } else {
+          // Chế độ thêm mới: mặc định là Chi tiêu, ví đầu tiên, danh mục chi đầu tiên và ngày hôm nay
           setType('expense')
           setAmount('')
           setWalletId(walletData.wallets[0]?.id || '')
@@ -79,16 +116,78 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
       .catch(() => toast.error('Không tải được danh sách ví và danh mục'))
   }, [isOpen, editingTx])
 
+  // Effect 2: Kích hoạt khi modal đang mở và người dùng thay đổi ngày giao dịch (`date`).
+  // Tách năm (`y`) và tháng (`m`) từ chuỗi `YYYY-MM-DD`, gọi `budgetService.getAll(m, y)`
+  // để lấy toàn bộ kế hoạch ngân sách của tháng đó phục vụ tính `liveBudgetPreview`.
+  useEffect(() => {
+    if (!isOpen || !date) return
+    const [yStr, mStr] = date.split('-')
+    const y = Number(yStr)
+    const m = Number(mStr)
+    if (!y || !m) return
+    budgetService
+      .getAll(m, y)
+      .then((bData) => setMonthBudgets(bData?.budgets || []))
+      .catch(() => setMonthBudgets([]))
+  }, [isOpen, date])
+
+  // Effect 3: Tự động đưa con trỏ vào ô nhập tên ngay khi khung "Thêm mục chi tiêu riêng" mở ra
   useEffect(() => {
     if (showAddCategory) {
       newCategoryInputRef.current?.focus()
     }
   }, [showAddCategory])
 
+  // ==================== TÍNH TOÁN DẪN XUẤT ====================
+
+  // Lọc danh mục theo tab hiện tại ('expense' hoặc 'income')
   const filteredCategories = categories.filter((c) => c.type === type)
+  // Tìm object danh mục đang được chọn để lấy tên hiển thị và kiểm tra điều kiện đặc biệt
   const selectedCategory = filteredCategories.find((c) => c.id === Number(categoryId))
+  // Cờ nhận biết danh mục "Chi tiêu khác" để đổi nhãn ô ghi chú thành "Nội dung chi tiêu"
   const isOtherExpense = type === 'expense' && selectedCategory?.name === 'Chi tiêu khác'
 
+  // Tìm bản ghi kế hoạch ngân sách ứng với danh mục chi tiêu đang chọn (chỉ áp dụng cho Chi tiêu)
+  const activeBudget =
+    type === 'expense'
+      ? monthBudgets.find((b) => Number(b.category_id) === Number(categoryId))
+      : null
+
+  // Tính toán đối chiếu ngân sách trực tiếp (`liveBudgetPreview`) ngay khi người dùng gõ số tiền:
+  //  - `inputAmt`: số tiền đang nhập trong form (mặc định 0 nếu trống).
+  //  - `isSameEditingBudget`: kiểm tra có đang sửa một giao dịch chi tiêu cũ nằm cùng danh mục & cùng tháng (YYYY-MM) hay không.
+  //  - `baseSpent`: tổng đã chi trước đó của danh mục. Nếu đang sửa đúng giao dịch thuộc ngân sách này,
+  //    phải trừ `editingTx.amount` ra khỏi `activeBudget.spent` trước để tránh cộng đúp hai lần.
+  //  - `projectedSpent`: tổng chi dự kiến sau khi lưu khoản đang nhập (`baseSpent + inputAmt`).
+  //  - `projectedPct`: phần trăm sử dụng hạn mức làm tròn 1 chữ số thập phân (`Math.round(... * 1000) / 10`).
+  //  - `diff`: phần còn lại so với hạn mức (`limit - projectedSpent`; âm nghĩa là đã vượt ngân sách).
+  //  - `level`: mức cảnh báo ('exceeded' nếu vượt 100%, 'warning' nếu từ 70% trở lên, ngược lại 'safe').
+  const liveBudgetPreview = (() => {
+    if (!activeBudget) return null
+    const inputAmt = Number(amount) || 0
+    const isSameEditingBudget =
+      editingTx &&
+      editingTx.type === 'expense' &&
+      Number(editingTx.category_id) === Number(categoryId) &&
+      editingTx.transaction_date?.slice(0, 7) === date?.slice(0, 7)
+    const baseSpent = Math.max(0, activeBudget.spent - (isSameEditingBudget ? editingTx.amount : 0))
+    const projectedSpent = baseSpent + inputAmt
+    const projectedPct = Math.round((projectedSpent / activeBudget.amount_limit) * 1000) / 10
+    const diff = activeBudget.amount_limit - projectedSpent
+    return {
+      limit: activeBudget.amount_limit,
+      currentSpent: baseSpent,
+      projectedSpent,
+      projectedPct,
+      diff,
+      level: projectedSpent > activeBudget.amount_limit ? 'exceeded' : projectedPct >= 70 ? 'warning' : 'safe',
+    }
+  })()
+
+  // ==================== HÀM XỬ LÝ SỰ KIỆN ====================
+
+  // Chuyển tab giữa 'expense' (Chi tiêu) và 'income' (Thu nhập):
+  // đóng khung thêm mục chi nhanh (nếu đang mở) và tự chọn danh mục đầu tiên thuộc loại mới
   const handleSwitchType = (newType) => {
     setType(newType)
     setShowAddCategory(false)
@@ -96,6 +195,8 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
     setCategoryId(firstCat?.id || '')
   }
 
+  // Chọn một danh mục trên lưới: cập nhật `categoryId`, đồng thời nếu chọn "Chi tiêu khác"
+  // mà chưa có ghi chú thì tự động focus sang ô ghi chú để nhắc người dùng ghi rõ nội dung
   const handleSelectCategory = (cat) => {
     setCategoryId(cat.id)
     if (type === 'expense' && cat.name === 'Chi tiêu khác' && !note.trim()) {
@@ -103,6 +204,10 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
     }
   }
 
+  // Tạo nhanh danh mục chi tiêu cá nhân ngay trong modal:
+  // Bước 1: Kiểm tra tên không rỗng -> khóa nút tạo (`creatingCategory = true`).
+  // Bước 2: Gọi `categoryService.create` với icon mặc định `'tag'` và màu đang chọn.
+  // Bước 3: Nối danh mục vừa tạo vào danh sách, tự động chọn luôn nó, reset form nhỏ và đóng khung.
   const handleCreateCategory = async () => {
     const trimmed = newCategoryName.trim()
     if (!trimmed) {
@@ -129,6 +234,10 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
     }
   }
 
+  // Xóa một danh mục cá nhân (`is_default === 0`) ngay trên thẻ danh mục:
+  // Bước 1: `e.stopPropagation()` để ngăn click nút `X` kích hoạt chọn danh mục phía sau.
+  // Bước 2: Gọi API xóa và loại mục đó khỏi state `categories`.
+  // Bước 3: Nếu mục vừa xóa đang được chọn thì tự chuyển sang danh mục khả dụng đầu tiên cùng loại.
   const handleDeleteCategory = async (e, cat) => {
     e.stopPropagation()
     try {
@@ -145,6 +254,8 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
     }
   }
 
+  // Mở bộ chọn ngày gốc của trình duyệt từ thẻ hiển thị `DD/MM/YYYY`:
+  // ưu tiên `showPicker()` trên trình duyệt hiện đại, fallback sang `focus()` + `click()` cho trình duyệt cũ
   const handleOpenDatePicker = () => {
     if (dateInputRef.current?.showPicker) {
       dateInputRef.current.showPicker()
@@ -154,6 +265,11 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
     }
   }
 
+  // Gửi biểu mẫu tạo mới hoặc cập nhật giao dịch:
+  // Bước 1: Validate số tiền (> 0), ví và danh mục bắt buộc.
+  // Bước 2: Chuẩn hóa payload sang kiểu số và gọi API `update` (nếu có `editingTx`) hoặc `create`.
+  // Bước 3: Đọc `saved.alerts` từ backend và hiển thị toast theo thứ tự ưu tiên cảnh báo.
+  // Bước 4: Gọi `onSuccess()` để các màn hình đồng bộ lại dữ liệu rồi đóng modal.
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!amount || Number(amount) <= 0) {
@@ -174,13 +290,44 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
         note,
       }
 
+      let saved
       if (editingTx) {
-        await transactionService.update(editingTx.id, payload)
-        toast.success('Đã cập nhật giao dịch')
+        saved = await transactionService.update(editingTx.id, payload)
       } else {
-        await transactionService.create(payload)
-        toast.success('Đã lưu giao dịch')
+        saved = await transactionService.create(payload)
       }
+
+      // Ưu tiên hiển thị cảnh báo theo mức độ nghiêm trọng từ backend:
+      // 1) Vượt ngân sách danh mục -> 2) Sắp chạm ngân sách (>=70%) -> 3) Tổng chi vượt thu nhập -> 4) Bình thường
+      const budgetAlert = saved?.alerts?.budgetAlert
+      const incomeAlert = saved?.alerts?.incomeAlert
+      const baseActionText = editingTx ? 'Đã cập nhật giao dịch' : 'Đã lưu giao dịch'
+
+      if (budgetAlert?.level === 'exceeded') {
+        const overText =
+          budgetAlert.overAmount > 0
+            ? `vượt kế hoạch ${formatVND(budgetAlert.overAmount)} (${budgetAlert.percentage}%)`
+            : `đạt 100% kế hoạch tháng`
+        toast.error(`${baseActionText} — Cảnh báo: "${budgetAlert.categoryName}" ${overText}`, {
+          duration: 5500,
+        })
+      } else if (budgetAlert?.level === 'warning') {
+        toast(
+          `${baseActionText} — "${budgetAlert.categoryName}" đã dùng ${budgetAlert.percentage}% kế hoạch (còn ${formatVND(budgetAlert.remaining)})`,
+          {
+            icon: '⚠️',
+            duration: 4500,
+          }
+        )
+      } else if (incomeAlert?.level === 'exceeded') {
+        toast.error(
+          `${baseActionText} — Cảnh báo: tổng chi tháng đã vượt thu nhập ${formatVND(incomeAlert.overAmount)}`,
+          { duration: 5000 }
+        )
+      } else {
+        toast.success(baseActionText)
+      }
+
       onSuccess?.()
       onClose()
     } catch (err) {
@@ -190,6 +337,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
     }
   }
 
+  // ==================== GIAO DIỆN JSX ====================
   return (
     <Modal
       isOpen={isOpen}
@@ -198,7 +346,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
       maxWidthClass="sm:max-w-lg"
     >
       <form onSubmit={handleSubmit} className="space-y-5">
-        {/* Chọn Chi tiêu hoặc Thu nhập */}
+        {/* Khối 1: Bộ chuyển đổi loại giao dịch (Chi tiêu / Thu nhập) */}
         <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-[#1B2823] rounded-xl">
           <button
             type="button"
@@ -224,10 +372,51 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
           </button>
         </div>
 
-        {/* Nhập số tiền */}
-        <CurrencyInput value={amount} onChange={setAmount} type={type} />
+        {/* Khối 2: Ô nhập số tiền & thanh cảnh báo đối chiếu ngân sách trực tiếp */}
+        <div>
+          <CurrencyInput value={amount} onChange={setAmount} type={type} />
 
-        {/* Danh mục - hiển thị đầy đủ toàn bộ tên */}
+          {/* Banner xem trước ảnh hưởng lên kế hoạch tháng (đổi màu đỏ/vàng/xám theo `liveBudgetPreview.level`) */}
+          {liveBudgetPreview && (
+            <div
+              className={`mt-3 p-2.5 rounded-xl border text-xs flex items-start gap-2 tabular-nums ${
+                liveBudgetPreview.level === 'exceeded'
+                  ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900/60 text-[#C93B3B] dark:text-[#F06A6A]'
+                  : liveBudgetPreview.level === 'warning'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-300'
+                  : 'bg-[#F4F9F6] dark:bg-[#192622] border-[#DCE7E2] dark:border-[#253630] text-[#5E746C] dark:text-[#93ABA1]'
+              }`}
+            >
+              {/* Chỉ hiện icon tam giác cảnh báo khi đạt ngưỡng warning (>= 70%) hoặc exceeded (> 100%) */}
+              {liveBudgetPreview.level !== 'safe' && (
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <span>
+                {liveBudgetPreview.level === 'exceeded' ? (
+                  <>
+                    Khoản này làm <strong>{selectedCategory?.name}</strong> vượt kế hoạch tháng{' '}
+                    <strong>{formatVND(Math.abs(liveBudgetPreview.diff))}</strong> (
+                    {liveBudgetPreview.projectedPct}%)
+                  </>
+                ) : liveBudgetPreview.level === 'warning' ? (
+                  <>
+                    Sau khoản này <strong>{selectedCategory?.name}</strong> đạt{' '}
+                    <strong>{liveBudgetPreview.projectedPct}%</strong> kế hoạch (còn{' '}
+                    <strong>{formatVND(liveBudgetPreview.diff)}</strong>)
+                  </>
+                ) : (
+                  <>
+                    Kế hoạch <strong>{selectedCategory?.name}</strong>: đã chi{' '}
+                    <strong>{formatVND(liveBudgetPreview.currentSpent)}</strong> /{' '}
+                    {formatVND(liveBudgetPreview.limit)}
+                  </>
+                )}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Khối 3: Lưới chọn danh mục (3 cột, hiển thị đủ tên) + tạo/xóa nhanh mục chi tiêu cá nhân */}
         <div>
           <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-2">
             Danh mục
@@ -237,6 +426,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
               const selected = Number(categoryId) === cat.id
               return (
                 <div key={cat.id} className="relative group">
+                  {/* Nút chọn danh mục */}
                   <button
                     type="button"
                     onClick={() => handleSelectCategory(cat)}
@@ -254,6 +444,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
                     </span>
                   </button>
 
+                  {/* Nút `X` góc trên-phải: chỉ hiện cho danh mục do người dùng tự tạo (`is_default === 0`) */}
                   {cat.is_default === 0 && (
                     <button
                       type="button"
@@ -268,7 +459,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
               )
             })}
 
-            {/* Nút tự thêm mục chi tiêu mới */}
+            {/* Ô nét đứt bật/tắt khung thêm mục chi tiêu mới (chỉ hiện ở tab Chi tiêu) */}
             {type === 'expense' && (
               <button
                 type="button"
@@ -287,7 +478,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
             )}
           </div>
 
-          {/* Form nhập mục chi tiêu mới theo ý người dùng */}
+          {/* Khung phụ tạo nhanh mục chi tiêu cá nhân (hỗ trợ nhấn Enter mà không submit form cha) */}
           {type === 'expense' && showAddCategory && (
             <div className="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-[#1A2723] border border-slate-200 dark:border-[#253630] space-y-2.5">
               <div className="flex items-center justify-between">
@@ -306,6 +497,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
                 </button>
               </div>
 
+              {/* Ô nhập tên + nút Thêm mục mới */}
               <div className="flex gap-2">
                 <input
                   ref={newCategoryInputRef}
@@ -314,6 +506,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
                   value={newCategoryName}
                   onChange={(e) => setNewCategoryName(e.target.value)}
                   onKeyDown={(e) => {
+                    // Chặn Enter submit form giao dịch cha; thay vào đó thực thi tạo mục chi tiêu mới
                     if (e.key === 'Enter') {
                       e.preventDefault()
                       handleCreateCategory()
@@ -332,6 +525,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
                 </button>
               </div>
 
+              {/* Dải chọn màu sắc cho huy hiệu danh mục mới */}
               <div className="flex items-center gap-2">
                 <span className="text-xs text-slate-500 dark:text-[#93ABA1]">Màu:</span>
                 <div className="flex items-center gap-1.5">
@@ -352,8 +546,9 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
           )}
         </div>
 
-        {/* Chọn Ví & Ngày */}
+        {/* Khối 4: Chọn Ví tiền & Ngày giao dịch */}
         <div className="grid grid-cols-2 gap-3">
+          {/* Select chọn ví nguồn / ví nhận */}
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">
               Ví tiền
@@ -371,6 +566,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
             </select>
           </div>
 
+          {/* Ô chọn ngày hiển thị dạng `DD/MM/YYYY`, bọc `<input type="date">` ẩn (`sr-only`) bên trong */}
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">
               Ngày
@@ -392,7 +588,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
           </div>
         </div>
 
-        {/* Ghi chú / Nội dung chi tiêu */}
+        {/* Khối 5: Ô nhập Ghi chú (tự đổi nhãn thành "Nội dung chi tiêu" khi chọn mục Chi tiêu khác) */}
         <div>
           <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">
             {isOtherExpense ? 'Nội dung chi tiêu' : 'Ghi chú'}
@@ -407,6 +603,7 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
           />
         </div>
 
+        {/* Nút xác nhận gửi biểu mẫu (vô hiệu hóa khi đang gọi API) */}
         <button
           type="submit"
           disabled={submitting}

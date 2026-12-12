@@ -1,3 +1,18 @@
+/**
+ * ============================================================================
+ * Transactions.jsx — Trang Sổ giao dịch chi tiết (Route `/transactions`)
+ * ============================================================================
+ * Luồng dữ liệu & lọc:
+ *  - Tải danh sách Ví & Danh mục làm dữ liệu cho dropdown bộ lọc.
+ *  - Ô tìm kiếm đi qua `useDebounce(searchInput, 300)` để tránh gọi API liên tục khi gõ.
+ *  - Nếu người dùng chọn khoảng ngày (`startDate` / `endDate`) thì lọc theo khoảng ngày;
+ *    ngược lại mặc định lọc theo `month/year` của bộ chuyển tháng.
+ *  - Khi bất kỳ điều kiện lọc nào thay đổi -> tự reset về trang 1 (`page = 1`).
+ *  - Giao dịch tải về được gom nhóm theo ngày (`groupedByDate`) kèm tổng thu/chi từng ngày.
+ *  - Bấm Sửa mở `TransactionModal` dùng chung của `AppLayout`; bấm Xóa gọi API xóa
+ *    (backend tự hoàn lại số dư ví) rồi kích hoạt `triggerRefresh()`.
+ */
+
 import { useEffect, useState, useMemo, useRef } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -8,11 +23,15 @@ import { categoryService } from '../services/categoryService'
 import { useDebounce } from '../hooks/useDebounce'
 import { formatVND, formatDateHeader } from '../utils/format'
 import { CategoryBadge } from '../utils/categoryIcons'
-import RevealableMoney from '../components/ui/RevealableMoney'
 import Skeleton from '../components/ui/Skeleton'
 import EmptyState from '../components/ui/EmptyState'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 
+// ============================================================================
+// HÀM TIỆN ÍCH ĐỊNH DẠNG NGÀY
+// ============================================================================
+
+// Chuyển chuỗi ISO (YYYY-MM-DD) sang định dạng "DD/MM/YYYY" để hiển thị trên nút chọn ngày
 const formatDisplayDate = (isoDate) => {
   if (!isoDate) return 'Chọn ngày'
   const [y, m, d] = isoDate.split('-')
@@ -20,12 +39,19 @@ const formatDisplayDate = (isoDate) => {
 }
 
 export default function Transactions() {
+  // ==========================================================================
+  // CONTEXT, STATE & REF
+  // ==========================================================================
+
+  // Lấy các callback mở modal thêm/sửa và tín hiệu đồng bộ dữ liệu từ AppLayout
   const { openAddModal, openEditModal, refreshKey, triggerRefresh } = useOutletContext()
 
+  // Bộ chọn tháng/năm mặc định theo ngày hiện tại
   const now = new Date()
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [year, setYear] = useState(now.getFullYear())
 
+  // Nhóm state điều khiển khung lọc mở rộng, tìm kiếm (debounce 300ms) và phân trang
   const [showFilters, setShowFilters] = useState(false)
   const [searchInput, setSearchInput] = useState('')
   const debouncedSearch = useDebounce(searchInput, 300)
@@ -36,9 +62,11 @@ export default function Transactions() {
   const [endDate, setEndDate] = useState('')
   const [page, setPage] = useState(1)
 
+  // Ref trỏ tới 2 thẻ input[type="date"] ẩn (sr-only) để gọi hàm mở date picker gốc bằng code
   const startRef = useRef(null)
   const endRef = useRef(null)
 
+  // Nhóm state lưu dữ liệu tải về từ API (danh sách giao dịch, tổng hợp thu/chi, phân trang, nguồn lọc)
   const [transactions, setTransactions] = useState([])
   const [summary, setSummary] = useState({ totalIncome: 0, totalExpense: 0 })
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 })
@@ -46,9 +74,15 @@ export default function Transactions() {
   const [categories, setCategories] = useState([])
   const [loading, setLoading] = useState(true)
 
+  // State phục vụ hộp thoại xác nhận xóa giao dịch
   const [deletingTx, setDeletingTx] = useState(null)
   const [deleting, setDeleting] = useState(false)
 
+  // ==========================================================================
+  // EFFECT TẢI & ĐỒNG BỘ DỮ LIỆU
+  // ==========================================================================
+
+  // Tải song song danh sách Ví và Danh mục để đổ dữ liệu vào dropdown bộ lọc
   useEffect(() => {
     Promise.all([walletService.getAll(), categoryService.getAll()])
       .then(([wInfo, catList]) => {
@@ -58,12 +92,15 @@ export default function Transactions() {
       .catch(() => {})
   }, [refreshKey])
 
+  // Reset về trang 1 mỗi khi người dùng thay đổi tháng hoặc bất kỳ tiêu chí lọc nào
   useEffect(() => {
     setPage(1)
   }, [month, year, debouncedSearch, filterType, filterWalletId, filterCategoryId, startDate, endDate])
 
+  // Gọi API danh sách giao dịch (ưu tiên khoảng ngày nếu có chọn, nếu không thì lọc theo tháng/năm)
   useEffect(() => {
     setLoading(true)
+    // Đóng gói tham số query, chỉ gửi các bộ lọc đang có giá trị (undefined sẽ bị axios bỏ qua)
     const params = {
       page,
       limit: 20,
@@ -73,10 +110,12 @@ export default function Transactions() {
       categoryId: filterCategoryId || undefined,
     }
 
+    // Nếu người dùng nhập Từ ngày hoặc Đến ngày -> bỏ bộ lọc tháng/năm và lọc theo khoảng ngày
     if (startDate || endDate) {
       if (startDate) params.startDate = startDate
       if (endDate) params.endDate = endDate
     } else {
+      // Ngược lại lọc mặc định theo tháng/năm đang chọn
       params.month = month
       params.year = year
     }
@@ -84,6 +123,7 @@ export default function Transactions() {
     transactionService
       .getAll(params)
       .then((data) => {
+        // Cập nhật danh sách giao dịch trang hiện tại, tổng hợp thu/chi và thông tin phân trang
         setTransactions(data.transactions)
         setSummary(data.summary)
         setPagination(data.pagination)
@@ -92,10 +132,16 @@ export default function Transactions() {
       .finally(() => setLoading(false))
   }, [month, year, debouncedSearch, filterType, filterWalletId, filterCategoryId, startDate, endDate, page, refreshKey])
 
+  // ==========================================================================
+  // DỮ LIỆU TÍNH TOÁN & HÀM XỬ LÝ SỰ KIỆN
+  // ==========================================================================
+
+  // Cờ đánh dấu đang có ít nhất một tiêu chí tìm kiếm hoặc lọc được kích hoạt
   const hasActiveFilter = Boolean(
     searchInput || filterType || filterWalletId || filterCategoryId || startDate || endDate
   )
 
+  // Xóa sạch mọi điều kiện tìm kiếm/lọc về trạng thái mặc định
   const resetFilters = () => {
     setSearchInput('')
     setFilterType('')
@@ -105,19 +151,24 @@ export default function Transactions() {
     setEndDate('')
   }
 
+  // Gom danh sách giao dịch phẳng theo từng ngày để hiển thị dạng sổ kế toán hằng ngày
   const groupedByDate = useMemo(() => {
     const groups = {}
     for (const tx of transactions) {
+      // Tạo bucket mới cho ngày chưa xuất hiện
       if (!groups[tx.transaction_date]) {
         groups[tx.transaction_date] = { date: tx.transaction_date, items: [], income: 0, expense: 0 }
       }
+      // Đưa giao dịch vào đúng ngày
       groups[tx.transaction_date].items.push(tx)
+      // Cộng dồn tổng thu hoặc tổng chi của riêng ngày đó (bỏ qua giao dịch transfer)
       if (tx.type === 'income') groups[tx.transaction_date].income += tx.amount
       else if (tx.type === 'expense') groups[tx.transaction_date].expense += tx.amount
     }
     return Object.values(groups)
   }, [transactions])
 
+  // Điều hướng chuyển tháng (delta = -1 lùi 1 tháng, +1 tiến 1 tháng) kèm xử lý cuộn năm
   const changeMonth = (delta) => {
     let m = month + delta
     let y = year
@@ -133,13 +184,16 @@ export default function Transactions() {
     setYear(y)
   }
 
+  // Xác nhận xóa giao dịch đang chọn (backend tự hoàn lại số dư ví liên quan)
   const handleConfirmDelete = async () => {
     if (!deletingTx) return
     setDeleting(true)
     try {
+      // Gọi API xóa và hiển thị thông báo trả về từ server
       const res = await transactionService.remove(deletingTx.id)
       toast.success(res.message || 'Đã xóa giao dịch và hoàn lại số dư ví')
       setDeletingTx(null)
+      // Kích hoạt tải lại toàn cục để cập nhật sổ giao dịch, số dư ví và tổng quan
       triggerRefresh()
     } catch (err) {
       toast.error(err.response?.data?.message || 'Xóa thất bại')
@@ -147,6 +201,10 @@ export default function Transactions() {
       setDeleting(false)
     }
   }
+
+  // ==========================================================================
+  // GIAO DIỆN JSX
+  // ==========================================================================
 
   return (
     <div className="space-y-4">
@@ -160,6 +218,7 @@ export default function Transactions() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Đường dẫn nhanh sang trang Quản lý danh mục */}
           <Link
             to="/categories"
             className="px-3.5 py-2 rounded-xl bg-[#EAF3F0] dark:bg-[#183028] hover:bg-[#DCEBE5] dark:hover:bg-[#1F3D33] border border-[#CBE0D8] dark:border-[#2B4C41] text-xs font-bold text-[#236350] dark:text-[#6EE7B7] transition"
@@ -167,6 +226,7 @@ export default function Transactions() {
             Quản lý danh mục
           </Link>
 
+          {/* Bộ chuyển tháng: chỉ hiển thị khi người dùng không lọc theo khoảng ngày cụ thể */}
           {!startDate && !endDate && (
             <div className="flex items-center gap-1.5 bg-[#F6F8F7] dark:bg-[#101815] px-2.5 py-1.5 rounded-xl border border-[#DCE7E2] dark:border-[#253630]">
               <button
@@ -223,9 +283,10 @@ export default function Transactions() {
         </button>
       </div>
 
-      {/* Khung bộ lọc mở rộng */}
+      {/* Khung bộ lọc mở rộng: Loại giao dịch, Ví, Danh mục và khoảng ngày */}
       {showFilters && (
         <div className="ledger-card p-4 rounded-2xl space-y-3">
+          {/* Hàng 1: 3 dropdown lọc theo loại, ví và danh mục */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-bold text-[#5E5547] dark:text-[#93ABA1] mb-1">Loại giao dịch</label>
@@ -274,6 +335,7 @@ export default function Transactions() {
             </div>
           </div>
 
+          {/* Hàng 2: Chọn khoảng Từ ngày - Đến ngày (kích hoạt input date gốc qua ref) + Nút đặt lại */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
             <div>
               <label className="block text-xs font-bold text-[#5E5547] dark:text-[#93ABA1] mb-1">Từ ngày</label>
@@ -323,7 +385,7 @@ export default function Transactions() {
         </div>
       )}
 
-      {/* Dải tổng hợp Thu / Chi — mỗi mục có con mắt riêng */}
+      {/* Dải tổng hợp Thu / Chi */}
       <div className="ledger-card px-4 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-sm">
         <span className="text-[#5E5547] dark:text-[#93ABA1]">
           Tìm thấy <strong className="text-[#13263B] dark:text-[#E7F0EC]">{pagination.total}</strong> giao dịch
@@ -331,29 +393,24 @@ export default function Transactions() {
         <div className="flex flex-wrap items-center gap-4">
           <span className="inline-flex items-center gap-1.5 text-[#5E5547] dark:text-[#93ABA1]">
             Thu:
-            <RevealableMoney
-              amount={summary.totalIncome}
-              prefix="+"
-              className="font-bold text-[#1B5E3F] dark:text-[#5CC9A7]"
-              iconSize="w-3.5 h-3.5"
-            />
+            <strong className="font-bold text-[#1B5E3F] dark:text-[#5CC9A7] tabular-nums">
+              +{formatVND(summary.totalIncome)}
+            </strong>
           </span>
           <span className="inline-flex items-center gap-1.5 text-[#5E5547] dark:text-[#93ABA1]">
             Chi:
-            <RevealableMoney
-              amount={summary.totalExpense}
-              prefix="-"
-              className="font-bold text-[#9E2A2B] dark:text-[#F06A6A]"
-              iconSize="w-3.5 h-3.5"
-            />
+            <strong className="font-bold text-[#9E2A2B] dark:text-[#F06A6A] tabular-nums">
+              -{formatVND(summary.totalExpense)}
+            </strong>
           </span>
         </div>
       </div>
 
-      {/* Danh sách giao dịch gom nhóm theo ngày — mỗi dòng có con mắt riêng */}
+      {/* Danh sách giao dịch gom nhóm theo ngày */}
       {loading ? (
         <Skeleton rows={4} />
       ) : groupedByDate.length === 0 ? (
+        /* Trạng thái trống: đổi nội dung và hành động tùy theo đang có bộ lọc hay không */
         <EmptyState
           icon={ReceiptText}
           title="Không có giao dịch nào"
@@ -367,8 +424,10 @@ export default function Transactions() {
         />
       ) : (
         <div className="space-y-4">
+          {/* Render từng thẻ ngày gồm header tổng thu/chi trong ngày và danh sách các giao dịch */}
           {groupedByDate.map((group) => (
             <div key={group.date} className="ledger-card rounded-2xl overflow-hidden">
+              {/* Tiêu đề nhóm ngày + Tổng thu / Tổng chi phát sinh trong ngày */}
               <div className="px-4 py-2.5 bg-[#F6F8F7] dark:bg-[#192622] border-b border-[#E4ECE8] dark:border-[#253630] flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-[#1F2E29] dark:text-[#E7F0EC]">{formatDateHeader(group.date)}</span>
                 <div className="flex items-center gap-3 tabular-nums">
@@ -381,14 +440,17 @@ export default function Transactions() {
                 </div>
               </div>
 
+              {/* Danh sách từng dòng giao dịch trong ngày */}
               <div className="divide-y divide-[#ECF2EF] dark:divide-[#1E2D28]">
                 {group.items.map((tx) => {
+                  // Xác định giao dịch chuyển ví để điều chỉnh nhãn, màu chữ và quyền sửa
                   const isTransfer = tx.type === 'transfer'
                   return (
                     <div
                       key={tx.id}
                       className="px-4 py-3.5 flex items-start sm:items-center gap-3 hover:bg-[#F8FAF9] dark:hover:bg-[#192622] transition"
                     >
+                      {/* Biểu tượng danh mục / biểu tượng chuyển ví */}
                       <CategoryBadge
                         icon={tx.category_icon}
                         color={tx.category_color}
@@ -396,6 +458,7 @@ export default function Transactions() {
                         isTransfer={isTransfer}
                       />
 
+                      {/* Tên danh mục, tên ví và ghi chú giao dịch */}
                       <div className="flex-1 min-w-0">
                         <p className="text-[15px] font-bold text-[#1F2E29] dark:text-[#E7F0EC] leading-snug break-words">
                           {isTransfer ? 'Chuyển tiền giữa các ví' : tx.category_name || 'Chưa phân loại'}
@@ -406,6 +469,7 @@ export default function Transactions() {
                         </p>
                       </div>
 
+                      {/* Số tiền hiển thị dấu +/- và màu phân loại */}
                       <div className="text-right shrink-0">
                         <p
                           className={`text-sm sm:text-[15px] font-bold tabular-nums ${
@@ -421,6 +485,7 @@ export default function Transactions() {
                         </p>
                       </div>
 
+                      {/* Nhóm nút thao tác: giao dịch chuyển ví chỉ hiện nút Xóa (hoàn tác) ở phía bản ghi gốc có to_wallet_id */}
                       {(!isTransfer || tx.to_wallet_id) && (
                         <div className="flex items-center gap-1 shrink-0">
                           {!isTransfer && (
@@ -446,6 +511,7 @@ export default function Transactions() {
             </div>
           ))}
 
+          {/* Điều khiển phân trang: chỉ hiển thị khi kết quả nhiều hơn 1 trang */}
           {pagination.totalPages > 1 && (
             <div className="flex items-center justify-center gap-3 pt-2">
               <button
@@ -470,6 +536,7 @@ export default function Transactions() {
         </div>
       )}
 
+      {/* Hộp thoại xác nhận xóa giao dịch hoặc hoàn tác chuyển ví */}
       <ConfirmDialog
         isOpen={Boolean(deletingTx)}
         onClose={() => setDeletingTx(null)}

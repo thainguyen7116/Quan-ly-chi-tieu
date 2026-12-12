@@ -1,27 +1,43 @@
+/**
+ * ============================================================================
+ * CategoryModal.jsx — Modal Tạo mới / Chỉnh sửa Danh mục cá nhân (Thu hoặc Chi)
+ * ============================================================================
+ * Cho phép người dùng chọn loại danh mục, nhập tên, chọn biểu tượng từ bộ SVG
+ * trong `utils/categoryIcons.jsx` và chọn màu hiển thị huy hiệu.
+ */
+
 import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import Modal from './ui/Modal'
 import { CategoryIcon } from '../utils/categoryIcons'
 import { categoryService } from '../services/categoryService'
 
+// ==================== HẰNG SỐ CẤU HÌNH ====================
+
+// Danh sách 16 khóa biểu tượng tương ứng với bộ SVG định nghĩa trong `utils/categoryIcons.jsx`
 const ICON_OPTIONS = [
   'utensils', 'coffee', 'shopping-bag', 'car', 'home', 'gamepad-2',
   'heart-pulse', 'book-open', 'gift', 'banknote', 'award', 'briefcase',
   'users', 'wallet', 'tag', 'more-horizontal',
 ]
 
+// Danh sách 10 màu nền gợi ý cho huy hiệu danh mục
 const COLOR_OPTIONS = [
   '#EF4444', '#F97316', '#D97706', '#16A34A', '#0D9488',
   '#2563EB', '#6366F1', '#8B5CF6', '#EC4899', '#64748B',
 ]
 
 export default function CategoryModal({ isOpen, onClose, editingCategory, onSuccess }) {
-  const [name, setName] = useState('')
-  const [type, setType] = useState('expense')
-  const [icon, setIcon] = useState('tag')
-  const [color, setColor] = useState('#0D9488')
-  const [submitting, setSubmitting] = useState(false)
+  // ==================== STATE ====================
+  const [name, setName] = useState('')                // Tên danh mục cá nhân
+  const [type, setType] = useState('expense')         // Phân loại: 'expense' (Chi tiêu) hoặc 'income' (Thu nhập)
+  const [icon, setIcon] = useState('tag')             // Tên icon được chọn từ `ICON_OPTIONS`
+  const [color, setColor] = useState('#0D9488')       // Mã màu hex được chọn từ `COLOR_OPTIONS`
+  const [submitting, setSubmitting] = useState(false) // Khóa nút submit trong lúc chờ API phản hồi
 
+  // ==================== EFFECT ====================
+  // Kích hoạt mỗi khi mở modal hoặc đổi danh mục đang sửa:
+  // nếu có `editingCategory` -> điền lại dữ liệu cũ; ngược lại -> đặt về cấu hình mặc định
   useEffect(() => {
     if (!isOpen) return
     if (editingCategory) {
@@ -37,6 +53,13 @@ export default function CategoryModal({ isOpen, onClose, editingCategory, onSucc
     }
   }, [isOpen, editingCategory])
 
+  // ==================== HÀM XỬ LÝ SỰ KIỆN ====================
+
+  // Gửi biểu mẫu tạo mới hoặc cập nhật danh mục cá nhân:
+  // Bước 1: Kiểm tra tên danh mục không được để trống.
+  // Bước 2: Đóng gói `payload` (trim tên, giữ nguyên type/icon/color).
+  // Bước 3: Gọi `categoryService.update` (nếu đang sửa) hoặc `categoryService.create` (nếu tạo mới).
+  // Bước 4: Bật toast thông báo, gọi `onSuccess()` tải lại danh sách danh mục và đóng modal.
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!name.trim()) {
@@ -62,9 +85,11 @@ export default function CategoryModal({ isOpen, onClose, editingCategory, onSucc
     }
   }
 
+  // ==================== GIAO DIỆN JSX ====================
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={editingCategory ? 'Sửa danh mục cá nhân' : 'Tạo danh mục mới'}>
       <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Khối 1: Bộ chuyển đổi loại danh mục (Chi tiêu / Thu nhập) */}
         <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-[#1B2823] rounded-xl">
           <button
             type="button"
@@ -90,6 +115,7 @@ export default function CategoryModal({ isOpen, onClose, editingCategory, onSucc
           </button>
         </div>
 
+        {/* Khối 2: Ô nhập tên danh mục (tự động focus khi mở modal) */}
         <div>
           <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">Tên danh mục</label>
           <input
@@ -101,6 +127,7 @@ export default function CategoryModal({ isOpen, onClose, editingCategory, onSucc
           />
         </div>
 
+        {/* Khối 3: Lưới 8 cột chọn biểu tượng hiển thị cho danh mục */}
         <div>
           <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-2">Biểu tượng</label>
           <div className="grid grid-cols-8 gap-2">
@@ -121,6 +148,7 @@ export default function CategoryModal({ isOpen, onClose, editingCategory, onSucc
           </div>
         </div>
 
+        {/* Khối 4: Bảng chấm tròn chọn màu huy hiệu danh mục */}
         <div>
           <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-2">Màu sắc</label>
           <div className="flex flex-wrap gap-2.5">
@@ -138,6 +166,7 @@ export default function CategoryModal({ isOpen, onClose, editingCategory, onSucc
           </div>
         </div>
 
+        {/* Nút xác nhận tạo mới hoặc lưu thay đổi danh mục */}
         <button
           type="submit"
           disabled={submitting}

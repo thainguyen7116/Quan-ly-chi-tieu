@@ -1,3 +1,22 @@
+/**
+ * ============================================================================
+ * AppLayout.jsx — Khung giao diện chính sau khi đăng nhập
+ * ============================================================================
+ * Bố cục responsive:
+ *  - Desktop (>= 1024px): Sidebar cố định bên trái (logo -> Tổng quan, nút
+ *    "Ghi giao dịch mới", menu điều hướng, mục Quản trị nếu là admin, thẻ user + đăng xuất).
+ *  - Mobile (< 1024px): Header gọn phía trên + thanh điều hướng đáy (Bottom Nav)
+ *    có nút `+` nổi ở giữa để ghi giao dịch nhanh từ mọi trang.
+ *
+ * Luồng chia sẻ trạng thái với các trang con (`Outlet context`):
+ *  - AppLayout giữ state mở/đóng `TransactionModal` dùng chung cho toàn ứng dụng
+ *    và truyền `{ openAddModal, openEditModal, refreshKey, triggerRefresh }`
+ *    xuống mọi trang con qua React Router `<Outlet context={...} />`.
+ *  - Khi tạo/sửa giao dịch thành công -> `triggerRefresh()` tăng `refreshKey`,
+ *    các trang con (Dashboard, Transactions, Wallets, Budgets...) lắng nghe
+ *    `refreshKey` trong `useEffect` để tự tải lại số liệu mới nhất.
+ */
+
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
@@ -5,7 +24,14 @@ import BrandMark from './ui/BrandMark'
 import UserAvatar from './ui/UserAvatar'
 import TransactionModal from './TransactionModal'
 
+// ==================== HẰNG SỐ & COMPONENT PHỤ ====================
+
+/**
+ * Component vẽ bộ biểu tượng SVG nét mảnh (strokeWidth 1.75) đồng nhất cho toàn thanh điều hướng.
+ * Nhận `name` để chọn đúng nét vẽ tương ứng trong bảng tra cứu `icons`.
+ */
 function NavGlyph({ name, className = 'w-5 h-5' }) {
+  // Bảng ánh xạ tên icon -> các thẻ hình học SVG (dùng `currentColor` để ăn theo màu chữ)
   const icons = {
     overview: (
       <>
@@ -39,6 +65,12 @@ function NavGlyph({ name, className = 'w-5 h-5' }) {
         <path d="M12 3.5v2M12 18.5v2M4.9 7.8l1.7 1M17.4 15.2l1.7 1M4.9 16.2l1.7-1M17.4 8.8l1.7-1" />
       </>
     ),
+    admin: (
+      <>
+        <path d="M12 3.5 5 6.5v5c0 4.2 3 7.5 7 9 4-1.5 7-4.8 7-9v-5l-7-3Z" />
+        <path d="M9.5 12.2 11.2 14l3.5-3.8" />
+      </>
+    ),
     plus: <path d="M12 5v14M5 12h14" />,
     logout: (
       <>
@@ -64,6 +96,7 @@ function NavGlyph({ name, className = 'w-5 h-5' }) {
   )
 }
 
+// Danh sách 5 mục điều hướng chính hiển thị trên Sidebar Desktop
 const NAV_ITEMS = [
   { to: '/', label: 'Tổng quan', icon: 'overview' },
   { to: '/transactions', label: 'Sổ giao dịch', icon: 'ledger' },
@@ -73,34 +106,49 @@ const NAV_ITEMS = [
 ]
 
 export default function AppLayout() {
+  // ==================== STATE & HOOK ====================
+  // Lấy thông tin tài khoản hiện tại và hàm đăng xuất từ AuthContext
   const { user, logout } = useAuth()
+  // Hook điều hướng bằng code (dùng sau khi đăng xuất để đẩy về /login)
   const navigate = useNavigate()
 
+  // Bật/tắt modal Thêm/Sửa giao dịch dùng chung cho toàn ứng dụng
   const [isTxModalOpen, setIsTxModalOpen] = useState(false)
+  // Lưu bản ghi giao dịch đang chỉnh sửa; `null` nghĩa là đang ở chế độ thêm giao dịch mới
   const [editingTx, setEditingTx] = useState(null)
+  // Bộ đếm tín hiệu đồng bộ: mỗi khi tăng lên 1, các trang con đang lắng nghe `refreshKey` sẽ tự gọi lại API
   const [refreshKey, setRefreshKey] = useState(0)
 
+  // ==================== HÀM XỬ LÝ SỰ KIỆN ====================
+
+  // Mở modal ở chế độ thêm giao dịch mới (xóa dữ liệu sửa cũ trước khi mở)
   const openAddModal = () => {
     setEditingTx(null)
     setIsTxModalOpen(true)
   }
 
+  // Mở modal ở chế độ chỉnh sửa giao dịch đã chọn (`tx` được truyền từ trang con qua Outlet context)
   const openEditModal = (tx) => {
     setEditingTx(tx)
     setIsTxModalOpen(true)
   }
 
+  // Tăng `refreshKey` để thông báo cho trang con tải lại dữ liệu mới nhất sau khi thêm/sửa giao dịch
   const triggerRefresh = () => setRefreshKey((k) => k + 1)
 
+  // Đăng xuất: xóa token + thông tin user khỏi context/localStorage rồi chuyển hướng về trang Đăng nhập
   const handleLogout = () => {
     logout()
     navigate('/login')
   }
 
+  // ==================== GIAO DIỆN JSX ====================
   return (
     <div className="min-h-screen bg-[#F6F8F7] dark:bg-[#0D1412] flex transition-colors">
-      {/* SIDEBAR (>= 1024px) */}
+      {/* ==================== KHU VỰC 1: SIDEBAR DESKTOP (>= 1024px) ==================== */}
+      {/* Cố định bên trái rộng w-64 (256px), tự động ẩn trên màn hình nhỏ hơn `lg` */}
       <aside className="hidden lg:flex lg:flex-col w-64 bg-white dark:bg-[#141E1B] border-r border-[#DCE7E2] dark:border-[#253630] fixed inset-y-0 left-0 z-30 transition-colors">
+        {/* Logo thương hiệu: bấm vào để quay nhanh về trang Tổng quan */}
         <Link
           to="/"
           title="Về màn hình Tổng quan"
@@ -115,6 +163,7 @@ export default function AppLayout() {
           </div>
         </Link>
 
+        {/* Nút hành động chính (CTA): mở modal ghi giao dịch mới từ bất kỳ trang nào */}
         <div className="p-4">
           <button
             onClick={openAddModal}
@@ -125,11 +174,13 @@ export default function AppLayout() {
           </button>
         </div>
 
+        {/* Danh sách mục điều hướng chính trên Sidebar */}
         <nav className="flex-1 px-3 space-y-1">
           {NAV_ITEMS.map(({ to, label, icon }) => (
             <NavLink
               key={to}
               to={to}
+              // `end` bắt buộc khớp chính xác '/' để mục Tổng quan không bị active khi ở các route khác
               end={to === '/'}
               className={({ isActive }) =>
                 `relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[15px] transition ${
@@ -141,6 +192,7 @@ export default function AppLayout() {
             >
               {({ isActive }) => (
                 <>
+                  {/* Thanh dọc nhỏ bên trái đánh dấu mục đang được chọn */}
                   {isActive && (
                     <span className="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-[#2D7A63] dark:bg-[#5CC9A7]" />
                   )}
@@ -150,22 +202,58 @@ export default function AppLayout() {
               )}
             </NavLink>
           ))}
+
+          {/* Mục Quản trị tách riêng bên dưới đường kẻ: chỉ hiển thị khi tài khoản có vai trò 'admin' */}
+          {user?.role === 'admin' && (
+            <div className="pt-2 mt-2 border-t border-[#ECF2EF] dark:border-[#1E2D28]">
+              <NavLink
+                to="/admin"
+                className={({ isActive }) =>
+                  `relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[15px] transition ${
+                    isActive
+                      ? 'bg-[#EAF3F0] dark:bg-[#183028] text-[#236350] dark:text-[#6EE7B7] font-bold'
+                      : 'text-[#4E645C] dark:text-[#9BB2A8] hover:bg-[#F4F8F6] dark:hover:bg-[#1A2723] hover:text-[#1F2E29] dark:hover:text-[#E7F0EC]'
+                  }`
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <span className="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-[#2D7A63] dark:bg-[#5CC9A7]" />
+                    )}
+                    <NavGlyph name="admin" className="w-[18px] h-[18px]" />
+                    Quản trị
+                  </>
+                )}
+              </NavLink>
+            </div>
+          )}
         </nav>
 
+        {/* Chân Sidebar: thẻ thông tin tài khoản (bấm vào tới /settings) + nút Đăng xuất */}
         <div className="p-4 border-t border-[#ECF2EF] dark:border-[#1E2D28] flex items-center justify-between gap-2">
           <Link
             to="/settings"
-            title="Cài đặt tài khoản & Ảnh đại diện"
+            title="Cài đặt"
             className="flex items-center gap-2.5 min-w-0 flex-1 rounded-xl p-1 -m-1 hover:bg-[#F4F8F6] dark:hover:bg-[#1A2723] transition"
           >
             <UserAvatar user={user} size="md" />
             <div className="min-w-0">
-              <p className="text-sm font-bold text-[#1F2E29] dark:text-[#E7F0EC] truncate">{user?.full_name}</p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-sm font-bold text-[#1F2E29] dark:text-[#E7F0EC] truncate">{user?.full_name}</p>
+                {/* Huy hiệu Admin giúp nhận diện nhanh tài khoản quản trị */}
+                {user?.role === 'admin' && (
+                  <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-[#EAF3F0] dark:bg-[#183028] text-[#236350] dark:text-[#6EE7B7] shrink-0">
+                    Admin
+                  </span>
+                )}
+              </div>
               <p className="text-[11px] text-[#6B8279] dark:text-[#93ABA1] truncate">
                 {user?.email || user?.phone || 'Tài khoản cá nhân'}
               </p>
             </div>
           </Link>
+          {/* Nút Đăng xuất nhanh */}
           <button
             onClick={handleLogout}
             title="Đăng xuất"
@@ -176,10 +264,13 @@ export default function AppLayout() {
         </div>
       </aside>
 
-      {/* NỘI DUNG CHÍNH */}
+      {/* ==================== NỘI DUNG CHÍNH (ĐẨY LỀ TRÁI TRÊN DESKTOP & ĐỆM ĐÁY TRÊN MOBILE) ==================== */}
+      {/* `lg:ml-64` chừa chỗ cho Sidebar cố định; `pb-24` chừa chỗ cho Bottom Nav trên Mobile */}
       <main className="flex-1 lg:ml-64 pb-24 lg:pb-10">
-        {/* Header Mobile */}
+        {/* ==================== KHU VỰC 2: MOBILE HEADER (< 1024px) ==================== */}
+        {/* Thanh tiêu đề dính trên cùng (sticky top-0) kèm nền mờ kính; ẩn hoàn toàn trên Desktop */}
         <header className="lg:hidden sticky top-0 z-20 bg-white/95 dark:bg-[#141E1B]/95 backdrop-blur-md border-b border-[#DCE7E2] dark:border-[#253630] px-4 py-3 flex items-center justify-between transition-colors">
+          {/* Logo thu gọn về trang Tổng quan */}
           <Link
             to="/"
             title="Về màn hình Tổng quan"
@@ -188,7 +279,24 @@ export default function AppLayout() {
             <BrandMark size={28} />
             <span className="text-base font-bold text-[#2D7A63] dark:text-[#5CC9A7]">Sổ Chi Tiêu</span>
           </Link>
+
+          {/* Cụm phím tắt bên phải: Quản trị (nếu là admin), Ví tiền (không nằm trên Bottom Nav), và Avatar tới Cài đặt */}
           <div className="flex items-center gap-2">
+            {user?.role === 'admin' && (
+              <NavLink
+                to="/admin"
+                className={({ isActive }) =>
+                  `inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                    isActive
+                      ? 'bg-[#2D7A63] text-white border-[#2D7A63]'
+                      : 'bg-[#F6F8F7] dark:bg-[#1B2823] text-[#236350] dark:text-[#6EE7B7] border-[#DCE7E2] dark:border-[#253630]'
+                  }`
+                }
+              >
+                <NavGlyph name="admin" className="w-3.5 h-3.5" />
+                Quản trị
+              </NavLink>
+            )}
             <NavLink
               to="/wallets"
               className={({ isActive }) =>
@@ -208,14 +316,22 @@ export default function AppLayout() {
           </div>
         </header>
 
+        {/* Vùng hiển thị trang con được giới hạn bề rộng tối đa `max-w-5xl` */}
+        {/* Truyền `Outlet context` xuống mọi trang con (đọc bằng `useOutletContext()`):
+            - `openAddModal`: mở modal ghi giao dịch mới
+            - `openEditModal`: mở modal sửa một giao dịch có sẵn
+            - `refreshKey`: số đếm để các trang con đưa vào dependency của `useEffect` nhằm tự tải lại dữ liệu
+            - `triggerRefresh`: cho phép trang con chủ động yêu cầu đồng bộ lại dữ liệu */}
         <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8">
           <Outlet context={{ openAddModal, openEditModal, refreshKey, triggerRefresh }} />
         </div>
       </main>
 
-      {/* BOTTOM NAVIGATION MOBILE (< 1024px) */}
+      {/* ==================== KHU VỰC 3: BOTTOM NAVIGATION MOBILE (< 1024px) ==================== */}
+      {/* Thanh điều hướng cố định dưới đáy màn hình Mobile, chia 5 cột cân xứng với nút `+` nổi ở giữa */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-[#141E1B] border-t border-[#DCE7E2] dark:border-[#253630] z-30 px-2 py-1.5 shadow-[0_-4px_14px_rgba(31,46,41,0.05)] dark:shadow-[0_-4px_16px_rgba(0,0,0,0.35)]">
         <div className="grid grid-cols-5 items-center">
+          {/* Cột 1: Tổng quan */}
           <NavLink
             to="/"
             end
@@ -229,6 +345,7 @@ export default function AppLayout() {
             Tổng quan
           </NavLink>
 
+          {/* Cột 2: Sổ thu chi */}
           <NavLink
             to="/transactions"
             className={({ isActive }) =>
@@ -241,6 +358,7 @@ export default function AppLayout() {
             Sổ thu chi
           </NavLink>
 
+          {/* Cột 3 (Giữa): Nút tròn `+` đẩy nổi lên trên (`-mt-6`) để ghi giao dịch nhanh bằng một chạm */}
           <div className="flex justify-center -mt-6">
             <button
               onClick={openAddModal}
@@ -251,6 +369,7 @@ export default function AppLayout() {
             </button>
           </div>
 
+          {/* Cột 4: Ngân sách */}
           <NavLink
             to="/budgets"
             className={({ isActive }) =>
@@ -263,6 +382,7 @@ export default function AppLayout() {
             Ngân sách
           </NavLink>
 
+          {/* Cột 5: Cài đặt */}
           <NavLink
             to="/settings"
             className={({ isActive }) =>
@@ -277,7 +397,8 @@ export default function AppLayout() {
         </div>
       </nav>
 
-      {/* MODAL THÊM / SỬA GIAO DỊCH */}
+      {/* ==================== MODAL THÊM / SỬA GIAO DỊCH DÙNG CHUNG ==================== */}
+      {/* Gắn ở cấp AppLayout để mọi nút "Ghi giao dịch" ở Sidebar, Bottom Nav và các trang con đều dùng chung 1 instance */}
       <TransactionModal
         isOpen={isTxModalOpen}
         onClose={() => setIsTxModalOpen(false)}

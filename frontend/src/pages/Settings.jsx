@@ -1,123 +1,162 @@
+/**
+ * ============================================================================
+ * Settings.jsx — Trang Cài đặt tài khoản & Giao diện (Route `/settings`)
+ * ============================================================================
+ * Tập hợp các nhóm cấu hình người dùng:
+ *  1. Chế độ giao diện: Chế độ sáng / Chế độ tối (`useTheme().setThemeMode`, lưu DB + localStorage).
+ *  2. Ảnh đại diện & Hồ sơ:
+ *     - Bấm thẳng vào ảnh đại diện -> mở hộp xem ảnh phóng to (Lightbox, bấm ESC để đóng).
+ *     - Bấm nút máy ảnh / "Đổi ảnh" -> chọn tệp từ thiết bị -> mở `AvatarCropModal`
+ *       để kéo & thu phóng -> xuất JPEG base64 -> lưu qua `authService.updateAvatar`.
+ *     - Luôn gọi `URL.revokeObjectURL` khi đóng modal/unmount để tránh rò rỉ bộ nhớ trình duyệt.
+ *  3. Đổi mật khẩu & Đăng xuất thiết bị khác:
+ *     - Backend tăng `token_version` để đá các phiên cũ và cấp JWT mới cho máy hiện tại ->
+ *       frontend lưu ngay token mới vào `localStorage` để không tự bị đăng xuất.
+ *  4. Chu kỳ lương, đơn vị tiền tệ và xóa tài khoản vĩnh viễn (yêu cầu nhập mật khẩu xác nhận).
+ */
+
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Camera, Moon, Sun, Trash2, Check } from 'lucide-react'
+import { Camera, Moon, Sun, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
 import { authService } from '../services/authService'
 import { EyeGlyph } from '../components/ui/RevealableMoney'
 import UserAvatar from '../components/ui/UserAvatar'
+import AvatarCropModal from '../components/AvatarCropModal'
+
+// ============================================================================
+// HẰNG SỐ GIỚI HẠN DUNG LƯỢNG ẢNH GỐC TRƯỚC KHI CẮT
+// ============================================================================
 
 const MAX_RAW_AVATAR_BYTES = 10 * 1024 * 1024 // 10MB
-const AVATAR_OUTPUT_SIZE = 320
-
-function processAvatarFile(file) {
-  return new Promise((resolve, reject) => {
-    if (!file || !file.type.startsWith('image/')) {
-      reject(new Error('Vui lòng chọn tệp hình ảnh hợp lệ (JPG, PNG, WebP...)'))
-      return
-    }
-    if (file.size > MAX_RAW_AVATAR_BYTES) {
-      reject(new Error('Ảnh quá lớn, vui lòng chọn ảnh dưới 10MB'))
-      return
-    }
-
-    const objectUrl = URL.createObjectURL(file)
-    const img = new Image()
-
-    img.onload = () => {
-      try {
-        const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height)
-        const sx = ((img.naturalWidth || img.width) - side) / 2
-        const sy = ((img.naturalHeight || img.height) - side) / 2
-
-        const canvas = document.createElement('canvas')
-        canvas.width = AVATAR_OUTPUT_SIZE
-        canvas.height = AVATAR_OUTPUT_SIZE
-        const ctx = canvas.getContext('2d')
-        if (!ctx) {
-          reject(new Error('Trình duyệt không hỗ trợ xử lý hình ảnh'))
-          return
-        }
-
-        ctx.fillStyle = '#FFFFFF'
-        ctx.fillRect(0, 0, AVATAR_OUTPUT_SIZE, AVATAR_OUTPUT_SIZE)
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, AVATAR_OUTPUT_SIZE, AVATAR_OUTPUT_SIZE)
-
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
-        resolve(dataUrl)
-      } catch {
-        reject(new Error('Không thể xử lý ảnh đã chọn'))
-      } finally {
-        URL.revokeObjectURL(objectUrl)
-      }
-    }
-
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl)
-      reject(new Error('Không thể đọc tệp ảnh này, vui lòng thử ảnh khác'))
-    }
-
-    img.src = objectUrl
-  })
-}
 
 export default function Settings() {
+  // ==========================================================================
+  // CONTEXT, STATE & REF
+  // ==========================================================================
+
+  // Lấy thông tin user, hàm đăng xuất/cập nhật user, chế độ theme và điều hướng
   const { user, logout, updateUser } = useAuth()
   const { theme, setThemeMode } = useTheme()
   const navigate = useNavigate()
 
+  // Nhóm ref/state cho luồng ảnh đại diện: chọn file -> cắt ảnh -> tải lên -> xem phóng to (Lightbox)
   const fileInputRef = useRef(null)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
+  const [cropImageSrc, setCropImageSrc] = useState(null)
+  const [showAvatarLightbox, setShowAvatarLightbox] = useState(false)
 
+  // Nhóm state form cập nhật họ tên hồ sơ cá nhân
   const [fullName, setFullName] = useState(user?.full_name || '')
   const [savingProfile, setSavingProfile] = useState(false)
 
+  // Nhóm state cấu hình đơn vị tiền tệ và ngày bắt đầu chu kỳ lương
   const [currency, setCurrency] = useState(user?.currency || 'VND')
   const [cycleStartDay, setCycleStartDay] = useState(user?.cycle_start_day ?? 1)
   const [savingPrefs, setSavingPrefs] = useState(false)
 
+  // Nhóm state form đổi mật khẩu (kèm nút bật/tắt hiện mật khẩu cho cả 3 ô)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPasswords, setShowPasswords] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
 
+  // Nhóm state bảo mật phiên & xóa tài khoản vĩnh viễn
   const [loggingOutAll, setLoggingOutAll] = useState(false)
   const [showDeleteForm, setShowDeleteForm] = useState(false)
   const [deletePassword, setDeletePassword] = useState('')
   const [deletingAccount, setDeletingAccount] = useState(false)
 
+  // ==========================================================================
+  // EFFECT ĐỒNG BỘ DỮ LIỆU, DỌN BỘ NHỚ ẢNH & PHÍM TẮT LIGHTBOX
+  // ==========================================================================
+
+  // Đồng bộ lại các ô nhập khi thông tin `user` trong AuthContext thay đổi
   useEffect(() => {
     setFullName(user?.full_name || '')
     setCurrency(user?.currency || 'VND')
     setCycleStartDay(user?.cycle_start_day ?? 1)
   }, [user])
 
+  // Dọn bộ nhớ Object URL tạm mỗi khi đổi ảnh cắt hoặc rời trang Settings
+  useEffect(() => {
+    return () => {
+      if (cropImageSrc) URL.revokeObjectURL(cropImageSrc)
+    }
+  }, [cropImageSrc])
+
+  // Cho phép nhấn phím ESC để đóng chế độ xem ảnh đại diện phóng to
+  useEffect(() => {
+    if (!showAvatarLightbox) return
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setShowAvatarLightbox(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [showAvatarLightbox])
+
+  // ==========================================================================
+  // HÀM XỬ LÝ LUỒNG ẢNH ĐẠI DIỆN (CHỌN FILE -> CẮT -> UPLOAD -> GỠ)
+  // ==========================================================================
+
+  // Kích hoạt input file ẩn để người dùng chọn ảnh từ máy
   const handleOpenPhotoPicker = () => {
     if (uploadingAvatar) return
     fileInputRef.current?.click()
   }
 
-  const handleAvatarFileChange = async (e) => {
+  // Đóng modal cắt ảnh và giải phóng Object URL tạm ngay lập tức
+  const handleCloseCrop = () => {
+    if (uploadingAvatar) return
+    if (cropImageSrc) URL.revokeObjectURL(cropImageSrc)
+    setCropImageSrc(null)
+  }
+
+  // Bước 1: Kiểm tra định dạng và dung lượng file ảnh vừa chọn rồi tạo Object URL mở AvatarCropModal
+  const handleAvatarFileChange = (e) => {
     const file = e.target.files?.[0]
-    // Cho phép chọn lại cùng 1 ảnh nếu muốn
+    // Reset value để người dùng vẫn kích hoạt onChange nếu chọn lại đúng tệp cũ
     e.target.value = ''
     if (!file) return
 
+    // Chặn các tệp không phải hình ảnh
+    if (!file.type.startsWith('image/')) {
+      toast.error('Vui lòng chọn tệp hình ảnh hợp lệ')
+      return
+    }
+    // Chặn ảnh vượt ngưỡng 10MB trước khi đưa vào canvas cắt
+    if (file.size > MAX_RAW_AVATAR_BYTES) {
+      toast.error('Ảnh quá lớn, vui lòng chọn ảnh dưới 10MB')
+      return
+    }
+
+    // Thu hồi URL tạm cũ (nếu có) và nạp URL tạm mới để mở modal crop
+    if (cropImageSrc) URL.revokeObjectURL(cropImageSrc)
+    setCropImageSrc(URL.createObjectURL(file))
+  }
+
+  // Bước 2: Nhận chuỗi JPEG base64 sau khi người dùng cắt xong -> gửi API lưu -> cập nhật AuthContext
+  const handleConfirmCropAvatar = async (croppedDataUrl) => {
     setUploadingAvatar(true)
     try {
-      const processedDataUrl = await processAvatarFile(file)
-      const res = await authService.updateAvatar({ avatar: processedDataUrl })
+      const res = await authService.updateAvatar({ avatar: croppedDataUrl })
+      // Cập nhật ngay user trong context để ảnh đại diện đổi tức thì trên toàn giao diện
       updateUser(res.data.data)
       toast.success(res.data?.message || 'Đã cập nhật ảnh đại diện')
+      // Giải phóng URL tạm và đóng modal crop
+      if (cropImageSrc) URL.revokeObjectURL(cropImageSrc)
+      setCropImageSrc(null)
     } catch (err) {
-      toast.error(err.response?.data?.message || err.message || 'Cập nhật ảnh đại diện thất bại')
+      toast.error(err.response?.data?.message || 'Cập nhật ảnh đại diện thất bại')
     } finally {
       setUploadingAvatar(false)
     }
   }
 
+  // Gỡ ảnh đại diện hiện tại (gửi avatar: null lên backend để quay về avatar chữ cái mặc định)
   const handleRemoveAvatar = async () => {
     if (!user?.avatar || uploadingAvatar) return
     setUploadingAvatar(true)
@@ -132,14 +171,21 @@ export default function Settings() {
     }
   }
 
+  // ==========================================================================
+  // HÀM XỬ LÝ GIAO DIỆN, HỒ SƠ, TÙY CHỌN & BẢO MẬT TÀI KHOẢN
+  // ==========================================================================
+
+  // Chuyển đổi giữa chế độ sáng ('light') và chế độ tối ('dark')
   const handleSelectTheme = async (nextTheme) => {
     if (theme === nextTheme) return
     await setThemeMode(nextTheme)
     toast.success(nextTheme === 'dark' ? 'Đã chuyển sang chế độ tối' : 'Đã chuyển sang chế độ sáng')
   }
 
+  // Lưu thay đổi họ tên cá nhân
   const handleUpdateProfile = async (e) => {
     e.preventDefault()
+    // Kiểm tra độ dài tối thiểu sau khi cắt khoảng trắng
     if (fullName.trim().length < 2) {
       return toast.error('Họ tên phải có ít nhất 2 ký tự')
     }
@@ -157,6 +203,7 @@ export default function Settings() {
     }
   }
 
+  // Lưu tùy chọn đơn vị tiền tệ và ngày bắt đầu chu kỳ lương
   const handleSavePreferences = async () => {
     setSavingPrefs(true)
     try {
@@ -173,6 +220,7 @@ export default function Settings() {
     }
   }
 
+  // Đổi mật khẩu: kiểm tra hợp lệ -> gọi API -> lưu JWT mới (do backend tăng token_version) -> xóa trắng form
   const handleChangePassword = async (e) => {
     e.preventDefault()
     if (newPassword.length < 6) {
@@ -187,6 +235,7 @@ export default function Settings() {
         current_password: currentPassword,
         new_password: newPassword,
       })
+      // Ghi đè token mới cho phiên hiện tại để máy này không bị đăng xuất
       if (res.data?.token) {
         localStorage.setItem('token', res.data.token)
       }
@@ -201,6 +250,7 @@ export default function Settings() {
     }
   }
 
+  // Đăng xuất toàn bộ các thiết bị khác (tăng token_version trên backend và giữ lại token mới cho máy hiện tại)
   const handleLogoutAllDevices = async () => {
     setLoggingOutAll(true)
     try {
@@ -216,6 +266,7 @@ export default function Settings() {
     }
   }
 
+  // Xóa tài khoản vĩnh viễn sau khi xác nhận mật khẩu hiện tại, rồi đăng xuất về trang đăng nhập
   const handleDeleteAccount = async (e) => {
     e.preventDefault()
     if (!deletePassword) {
@@ -234,155 +285,132 @@ export default function Settings() {
     }
   }
 
+  // Đăng xuất phiên hiện tại trên trình duyệt này
   const handleLogout = () => {
     logout()
     navigate('/login')
   }
 
+  // ==========================================================================
+  // GIAO DIỆN JSX
+  // ==========================================================================
+
   return (
     <div className="space-y-6">
-      {/* Header trang Cài đặt */}
-      <section className="ledger-card rounded-2xl px-6 py-5">
-        <h2 className="text-2xl font-bold text-[#1F2E29] dark:text-[#E7F0EC]">Cài đặt tài khoản</h2>
-        <p className="text-xs text-[#6B8279] dark:text-[#93ABA1] mt-1">
-          Tùy chỉnh ảnh đại diện, giao diện sáng/tối và các thiết lập bảo mật cho tài khoản của bạn.
-        </p>
-      </section>
+      {/* Header + chuyển đổi giao diện */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 className="text-2xl font-bold text-[#1F2E29] dark:text-[#E7F0EC]">Cài đặt</h2>
 
-      {/* 1. Giao diện hiển thị (Light Mode / Dark Mode) */}
-      <section className="ledger-card p-5 rounded-2xl space-y-4">
-        <div className="pb-2.5 border-b border-[#ECF4EF] dark:border-[#1E2D28] flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-lg font-bold text-[#182920] dark:text-[#E7F0EC]">Giao diện hiển thị</h3>
-            <p className="text-xs text-[#6B8074] dark:text-[#93ABA1] mt-0.5">
-              Chọn chế độ sáng hoặc tối phù hợp với không gian làm việc của bạn
-            </p>
-          </div>
-          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[#EAF3F0] dark:bg-[#183028] text-[#236350] dark:text-[#6EE7B7]">
-            Đang dùng: {theme === 'dark' ? 'Chế độ tối' : 'Chế độ sáng'}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          {/* Light Mode */}
+        <div
+          role="radiogroup"
+          aria-label="Giao diện"
+          className="inline-flex items-center p-1 rounded-xl bg-[#EAEFEC] dark:bg-[#141E1B] border border-[#DCE7E2] dark:border-[#253630]"
+        >
           <button
             type="button"
+            role="radio"
+            aria-checked={theme === 'light'}
             onClick={() => handleSelectTheme('light')}
-            className={`text-left p-4 rounded-xl border-2 transition flex items-center gap-3.5 ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
               theme === 'light'
-                ? 'border-[#2D7A63] bg-[#EAF3F0]/60 dark:bg-[#183028]'
-                : 'border-[#DCE7E2] dark:border-[#253630] bg-[#F9FBFA] dark:bg-[#101815] hover:border-[#9DC6B7] dark:hover:border-[#396354]'
+                ? 'bg-white text-[#1F2E29] shadow-xs'
+                : 'text-[#5E746C] dark:text-[#8CA49A] hover:text-[#1F2E29] dark:hover:text-[#E7F0EC]'
             }`}
           >
-            <div className="w-11 h-11 rounded-xl bg-white border border-[#DCE7E2] text-amber-500 flex items-center justify-center shadow-xs shrink-0">
-              <Sun className="w-5 h-5" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">
-                Chế độ sáng (Light Mode)
-              </p>
-              <p className="text-xs text-[#6B8074] dark:text-[#93ABA1] mt-0.5">
-                Nền sáng dịu mắt, rõ ràng ban ngày
-              </p>
-            </div>
-            {theme === 'light' && (
-              <span className="w-6 h-6 rounded-full bg-[#2D7A63] text-white flex items-center justify-center shrink-0">
-                <Check className="w-3.5 h-3.5" />
-              </span>
-            )}
+            <Sun className="w-3.5 h-3.5" />
+            Chế độ sáng
           </button>
-
-          {/* Dark Mode */}
           <button
             type="button"
+            role="radio"
+            aria-checked={theme === 'dark'}
             onClick={() => handleSelectTheme('dark')}
-            className={`text-left p-4 rounded-xl border-2 transition flex items-center gap-3.5 ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
               theme === 'dark'
-                ? 'border-[#399B7E] bg-[#183028]'
-                : 'border-[#DCE7E2] dark:border-[#253630] bg-[#F9FBFA] dark:bg-[#101815] hover:border-[#9DC6B7] dark:hover:border-[#396354]'
+                ? 'bg-[#21352E] text-[#E7F0EC] shadow-xs'
+                : 'text-[#5E746C] dark:text-[#8CA49A] hover:text-[#1F2E29] dark:hover:text-[#E7F0EC]'
             }`}
           >
-            <div className="w-11 h-11 rounded-xl bg-[#101815] border border-[#253630] text-[#6EE7B7] flex items-center justify-center shadow-xs shrink-0">
-              <Moon className="w-5 h-5" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">
-                Chế độ tối (Dark Mode)
-              </p>
-              <p className="text-xs text-[#6B8074] dark:text-[#93ABA1] mt-0.5">
-                Giảm chói mắt khi sử dụng ban đêm
-              </p>
-            </div>
-            {theme === 'dark' && (
-              <span className="w-6 h-6 rounded-full bg-[#399B7E] text-white flex items-center justify-center shrink-0">
-                <Check className="w-3.5 h-3.5" />
-              </span>
-            )}
+            <Moon className="w-3.5 h-3.5" />
+            Chế độ tối
           </button>
         </div>
-      </section>
+      </div>
 
-      {/* 2. Hồ sơ & Đổi mật khẩu */}
+      {/* 1. Hồ sơ cá nhân (ảnh đại diện + họ tên) & Form Đổi mật khẩu */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Form cập nhật thông tin cá nhân & ảnh đại diện */}
         <form onSubmit={handleUpdateProfile} className="ledger-card p-5 rounded-2xl space-y-4">
           <h3 className="text-lg font-bold text-[#182920] dark:text-[#E7F0EC] pb-2.5 border-b border-[#ECF4EF] dark:border-[#1E2D28]">
             Thông tin cá nhân
           </h3>
 
-          {/* Cập nhật ảnh đại diện từ kho ảnh của user */}
-          <div className="flex flex-wrap items-center gap-4 p-3.5 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] border border-[#DCECE3] dark:border-[#253630]">
-            <div className="relative">
+          {/* Khu vực ảnh đại diện: bấm ảnh mở Lightbox, bấm nút máy ảnh/Đổi ảnh mở hộp chọn tệp */}
+          <div className="flex items-center gap-4 pt-1">
+            <div className="relative shrink-0">
+              {/* Nút bọc ảnh đại diện -> mở Lightbox nếu đã có ảnh */}
               <button
                 type="button"
-                onClick={handleOpenPhotoPicker}
-                disabled={uploadingAvatar}
-                title="Chọn ảnh đại diện từ kho ảnh"
-                className="relative group rounded-full focus:outline-none focus:ring-2 focus:ring-[#2D7A63] focus:ring-offset-2 dark:focus:ring-offset-[#192622]"
+                onClick={() => {
+                  if (user?.avatar) setShowAvatarLightbox(true)
+                }}
+                aria-label={user?.avatar ? 'Xem ảnh lớn' : 'Ảnh hồ sơ'}
+                className={`block rounded-full focus:outline-none focus:ring-2 focus:ring-[#2D7A63] focus:ring-offset-2 dark:focus:ring-offset-[#141E1B] ${
+                  user?.avatar ? 'cursor-zoom-in hover:opacity-95 transition' : 'cursor-default'
+                }`}
               >
                 <UserAvatar user={user} size="xl" />
-                <span className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
-                  <Camera className="w-5 h-5" />
-                </span>
-                <span className="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-[#2D7A63] text-white border-2 border-white dark:border-[#192622] flex items-center justify-center shadow-sm">
-                  <Camera className="w-3.5 h-3.5" />
-                </span>
               </button>
+
+              {/* Nút icon máy ảnh ở góc dưới phải -> kích hoạt chọn tệp ảnh mới */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleOpenPhotoPicker()
+                }}
+                disabled={uploadingAvatar}
+                aria-label="Chọn ảnh mới"
+                title="Chọn ảnh mới"
+                className="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-[#2D7A63] hover:bg-[#236350] text-white border-2 border-white dark:border-[#141E1B] flex items-center justify-center shadow-sm transition disabled:opacity-50"
+              >
+                <Camera className="w-3.5 h-3.5" />
+              </button>
+
+              {/* Input chọn tệp hình ảnh ẩn */}
               <input
                 ref={fileInputRef}
                 type="file"
                 accept="image/*"
                 onChange={handleAvatarFileChange}
                 className="hidden"
-                aria-label="Chọn ảnh đại diện từ kho ảnh"
               />
             </div>
 
-            <div className="flex-1 min-w-[180px] space-y-2">
-              <div>
-                <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">Ảnh đại diện</p>
-                <p className="text-xs text-[#6B8074] dark:text-[#93ABA1]">
-                  Chọn ảnh từ kho ảnh trên thiết bị (JPG, PNG, WebP, tối đa 10MB).
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-base font-bold text-[#182920] dark:text-[#E7F0EC] truncate">
+                {user?.full_name}
+              </p>
+              <p className="text-xs text-[#6B8074] dark:text-[#93ABA1] truncate">
+                {user?.email}
+              </p>
+              <div className="flex items-center gap-2 mt-2.5">
                 <button
                   type="button"
                   onClick={handleOpenPhotoPicker}
                   disabled={uploadingAvatar}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2D7A63] hover:bg-[#236350] text-white text-xs font-bold transition disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-lg border border-[#D4E6DC] dark:border-[#2B3E37] bg-white dark:bg-[#101815] hover:bg-[#F4F9F6] dark:hover:bg-[#1B2823] text-[#182920] dark:text-[#E7F0EC] text-xs font-semibold transition disabled:opacity-50"
                 >
-                  <Camera className="w-3.5 h-3.5" />
-                  {uploadingAvatar ? 'Đang tải ảnh...' : 'Chọn từ kho ảnh'}
+                  {uploadingAvatar ? 'Đang tải...' : 'Đổi ảnh'}
                 </button>
                 {user?.avatar && (
                   <button
                     type="button"
                     onClick={handleRemoveAvatar}
                     disabled={uploadingAvatar}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-white dark:bg-[#141E1B] hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-[#F06A6A] text-xs font-semibold transition disabled:opacity-50"
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#6B8074] dark:text-[#93ABA1] hover:text-red-600 dark:hover:text-[#F06A6A] hover:bg-red-50 dark:hover:bg-red-950/40 transition disabled:opacity-50"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Xóa ảnh
+                    Gỡ ảnh
                   </button>
                 )}
               </div>
@@ -422,6 +450,7 @@ export default function Settings() {
           </button>
         </form>
 
+        {/* Form đổi mật khẩu kèm nút ẩn/hiện đồng bộ cả 3 trường */}
         <form onSubmit={handleChangePassword} className="ledger-card p-5 rounded-2xl space-y-4">
           <div className="flex items-center justify-between pb-2.5 border-b border-[#ECF4EF] dark:border-[#1E2D28]">
             <h3 className="text-lg font-bold text-[#182920] dark:text-[#E7F0EC]">Đổi mật khẩu</h3>
@@ -484,8 +513,9 @@ export default function Settings() {
         </form>
       </div>
 
-      {/* 3. Chu kỳ tài chính & Lối tắt */}
+      {/* 3. Tùy chọn chu kỳ lương & tiền tệ + Lối tắt quản lý nhanh */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Thẻ cấu hình ngày bắt đầu chu kỳ lương (1..28) và đơn vị tiền tệ */}
         <div className="ledger-card p-5 rounded-2xl space-y-4">
           <h3 className="text-lg font-bold text-[#182920] dark:text-[#E7F0EC] pb-2.5 border-b border-[#ECF4EF] dark:border-[#1E2D28]">
             Tùy chọn chu kỳ & tiền tệ
@@ -534,6 +564,7 @@ export default function Settings() {
           </button>
         </div>
 
+        {/* Thẻ lối tắt đi nhanh sang trang Danh mục và trang Quản lý ví */}
         <div className="ledger-card p-5 rounded-2xl space-y-3">
           <h3 className="text-lg font-bold text-[#182920] dark:text-[#E7F0EC] pb-2.5 border-b border-[#ECF4EF] dark:border-[#1E2D28]">
             Quản lý nhanh
@@ -563,8 +594,9 @@ export default function Settings() {
         </div>
       </div>
 
-      {/* 4. Phiên đăng nhập & Xóa tài khoản */}
+      {/* 4. Quản lý phiên đăng nhập & Khu vực xóa tài khoản vĩnh viễn */}
       <div className="ledger-card p-5 rounded-2xl divide-y divide-[#ECF4EF] dark:divide-[#1E2D28]">
+        {/* Mục 4.1: Đăng xuất khỏi tất cả các thiết bị khác nhưng giữ nguyên thiết bị hiện tại */}
         <div className="pb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">Đăng xuất khỏi các thiết bị khác</p>
@@ -582,6 +614,7 @@ export default function Settings() {
           </button>
         </div>
 
+        {/* Mục 4.2: Đăng xuất khỏi trình duyệt hiện tại */}
         <div className="py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">Đăng xuất khỏi thiết bị này</p>
@@ -596,6 +629,7 @@ export default function Settings() {
           </button>
         </div>
 
+        {/* Mục 4.3: Xóa tài khoản vĩnh viễn — yêu cầu nhập lại mật khẩu hiện tại để xác nhận */}
         <div className="pt-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -640,6 +674,55 @@ export default function Settings() {
           )}
         </div>
       </div>
+
+      {/* Modal cắt & thu phóng ảnh đại diện */}
+      <AvatarCropModal
+        isOpen={Boolean(cropImageSrc)}
+        imageSrc={cropImageSrc}
+        saving={uploadingAvatar}
+        onClose={handleCloseCrop}
+        onConfirm={handleConfirmCropAvatar}
+      />
+
+      {/* Xem ảnh đại diện phóng to (Lightbox): bấm nền tối, nút X hoặc phím ESC để đóng */}
+      {showAvatarLightbox && user?.avatar && (
+        <div
+          onClick={() => setShowAvatarLightbox(false)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setShowAvatarLightbox(false)}
+            aria-label="Đóng"
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          {/* Ngăn sự kiện click lan ra overlay khi người dùng bấm vào ảnh hoặc nút Đổi ảnh */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex flex-col items-center gap-4 max-w-sm w-full"
+          >
+            <img
+              src={user.avatar}
+              alt={user.full_name || 'Ảnh hồ sơ'}
+              className="w-72 h-72 sm:w-80 sm:h-80 rounded-full object-cover ring-4 ring-white/20 shadow-2xl"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setShowAvatarLightbox(false)
+                handleOpenPhotoPicker()
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              Đổi ảnh mới
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

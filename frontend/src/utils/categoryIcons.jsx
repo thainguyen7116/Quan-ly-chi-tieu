@@ -1,5 +1,18 @@
-// Bộ icon vẽ thủ công theo phong cách sổ sách tài chính cổ điển (không dùng bộ icon mẫu AI)
+/**
+ * ============================================================================
+ * categoryIcons.jsx — Bộ icon vector (SVG) & huy hiệu màu cho Danh mục / Ví
+ * ============================================================================
+ * Cách dùng:
+ *  - Backend lưu tên icon dạng chuỗi (VD: 'utensils', 'car', 'wallet', ...).
+ *  - `<CategoryIcon name="..." />` tra bảng GLYPHS; nếu không khớp thì fallback về 'tag'.
+ *  - `<CategoryBadge icon color size isTransfer />` bọc icon trong ô vuông có nền & viền
+ *    pha độ trong suốt theo mã màu hex của danh mục (dùng ở Sổ giao dịch, Ngân sách, Danh mục).
+ */
+
+// Bảng ánh xạ tên icon -> đường vẽ SVG nét mảnh phong cách sổ sách tài chính
+// Gồm 3 nhóm chính: Chi tiêu sinh hoạt, Thu nhập/công việc, và Ví/Chuyển khoản/Mặc định
 const GLYPHS = {
+  // --- Nhóm Chi tiêu: ăn uống, di chuyển, nhà cửa, mua sắm, cà phê, giải trí, sức khỏe, học tập, quà tặng, khác ---
   utensils: (
     <>
       <path d="M6.5 4v6.5a2.5 2.5 0 0 0 5 0V4" />
@@ -71,6 +84,7 @@ const GLYPHS = {
       <circle cx="17.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
     </>
   ),
+  // --- Nhóm Thu nhập: tiền mặt/lương, thưởng, công việc, bạn bè/gia đình, nguồn thu khác ---
   banknote: (
     <>
       <rect x="3.5" y="6.5" width="17" height="11" rx="2" />
@@ -104,6 +118,7 @@ const GLYPHS = {
       <path d="M12 8.5v7M8.5 12h7" />
     </>
   ),
+  // --- Nhóm Ví, Ngân hàng, Chuyển tiền nội bộ & Biểu tượng mặc định (tag) ---
   wallet: (
     <>
       <rect x="4" y="6.5" width="16" height="12.5" rx="2" />
@@ -130,6 +145,7 @@ const GLYPHS = {
   ),
 }
 
+// Component render SVG icon dựa theo tên (`name`); tự fallback về icon `tag` nếu tên không tồn tại
 export function CategoryIcon({ name, className = 'w-5 h-5' }) {
   const glyph = GLYPHS[name] || GLYPHS.tag
   return (
@@ -148,26 +164,31 @@ export function CategoryIcon({ name, className = 'w-5 h-5' }) {
   )
 }
 
+// Bảng quy đổi kích thước huy hiệu (`sm` | `md` | `lg`) sang cặp class cho khung ngoài và icon bên trong
 const SIZE_MAP = {
   sm: { box: 'w-8 h-8 rounded-lg', icon: 'w-4 h-4' },
   md: { box: 'w-9 h-9 rounded-lg', icon: 'w-[18px] h-[18px]' },
   lg: { box: 'w-10 h-10 rounded-xl', icon: 'w-5 h-5' },
 }
 
-// Huy hiệu danh mục kiểu cổ điển có viền mảnh + nền ngà pha tông
+// Huy hiệu danh mục kiểu cổ điển có viền mảnh + nền ngà pha tông theo màu hex của danh mục
 export function CategoryBadge({ icon, color = '#13263B', size = 'md', isTransfer = false }) {
+  // Chọn bộ kích thước theo `size` (mặc định `md` nếu truyền giá trị lạ)
   const dims = SIZE_MAP[size] || SIZE_MAP.md
+  // Giao dịch chuyển ví luôn dùng tông xanh dương cố định `#1D4ED8`; các danh mục khác dùng màu riêng
   const tone = isTransfer ? '#1D4ED8' : color || '#13263B'
 
   return (
     <div
       className={`${dims.box} flex items-center justify-center shrink-0 border`}
       style={{
+        // Thêm hậu tố alpha hex: `14` (~8% mờ) cho nền và `38` (~22% mờ) cho viền
         backgroundColor: `${tone}14`,
         borderColor: `${tone}38`,
         color: tone,
       }}
     >
+      {/* Hiển thị icon mũi tên chuyển khoản khi `isTransfer = true`, ngược lại dùng icon của danh mục */}
       <CategoryIcon name={isTransfer ? 'transfer' : icon} className={dims.icon} />
     </div>
   )

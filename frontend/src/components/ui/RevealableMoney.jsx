@@ -1,6 +1,19 @@
+/**
+ * ============================================================================
+ * RevealableMoney.jsx — Hiển thị số tiền có nút con mắt Ẩn / Hiện (bảo mật)
+ * ============================================================================
+ * Hiện chỉ dùng tại thẻ lớn "Tổng tài sản hiện có" trên trang Tổng quan
+ * (các mục còn lại hiển thị thẳng số tiền để người dùng đọc nhanh).
+ * Hỗ trợ 2 chế độ:
+ *  - Tự quản lý state (`localRevealed`) khi không truyền `controlledRevealed`.
+ *  - Controlled từ component cha (`controlledRevealed` + `onToggleControlled`)
+ *    khi nhiều dòng cần ẩn/hiện đồng bộ bằng 1 nút duy nhất.
+ */
+
 import { useState } from 'react'
 import { formatVND } from '../../utils/format'
 
+// Biểu tượng con mắt SVG: mắt mở khi `open = true` (đang hiện số tiền) và mắt gạch chéo khi đang ẩn
 function EyeGlyph({ open, className = 'w-4 h-4' }) {
   if (open) {
     return (
@@ -35,25 +48,35 @@ export default function RevealableMoney({
   onToggleControlled,
   hideButton = false,
 }) {
+  // State nội bộ dùng trong chế độ uncontrolled (mặc định đang ẩn `false`)
   const [localRevealed, setLocalRevealed] = useState(false)
+  // Xác định chế độ controlled (cha truyền `controlledRevealed` tường minh) hay uncontrolled (tự quản lý)
   const isControlled = controlledRevealed !== undefined
+  // Trạng thái ẩn/hiện thực tế được áp dụng để render
   const revealed = isControlled ? controlledRevealed : localRevealed
 
+  // Đổi trạng thái ẩn/hiện khi bấm nút con mắt
   const handleToggle = (e) => {
+    // Chặn hành vi mặc định & nổi bọt sự kiện để không kích hoạt onClick của thẻ cha (VD: card có link)
     e.preventDefault()
     e.stopPropagation()
     if (isControlled) {
+      // Ở chế độ controlled: ủy quyền cho component cha xử lý bật/tắt đồng bộ
       onToggleControlled?.()
     } else {
+      // Ở chế độ uncontrolled: tự đảo state cục bộ
       setLocalRevealed((v) => !v)
     }
   }
 
   return (
     <span className="inline-flex items-center gap-1.5 max-w-full">
+      {/* Chuỗi số tiền dùng `tabular-nums` để chữ số thẳng hàng; che thành "•••••• đ" khi đang ẩn */}
       <span className={`tabular-nums ${className}`}>
         {revealed ? `${prefix}${formatVND(amount)}` : '•••••• đ'}
       </span>
+
+      {/* Nút con mắt ẩn/hiện (có thể tắt qua `hideButton` khi dùng nút chung bên ngoài) */}
       {!hideButton && (
         <button
           type="button"
