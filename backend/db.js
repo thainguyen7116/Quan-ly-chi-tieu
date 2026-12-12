@@ -13,6 +13,7 @@
  */
 // === 1. Kết nối SQLite & cấu hình Transaction ===
 const { DatabaseSync } = require('node:sqlite')
+const bcrypt = require('bcryptjs')
 const fs = require('fs')
 const path = require('path')
 
@@ -281,7 +282,40 @@ if (defaultCount === 0) {
   })
 }
 
-// === 5. Khởi tạo quyền quản trị (Admin) mặc định ===
+// === 5. Khởi tạo tài khoản & quyền quản trị (Admin) mặc định ===
+// Nếu cấu hình SEED_ADMIN_EMAIL & SEED_ADMIN_PASSWORD trong biến môi trường (hữu ích khi deploy lên server mới có DB trống)
+// thì tự động tạo tài khoản Admin kèm 2 ví mặc định nếu email đó chưa tồn tại trong DB
+const seedAdminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase()
+const seedAdminPassword = process.env.SEED_ADMIN_PASSWORD?.trim()
+const seedAdminName = process.env.SEED_ADMIN_NAME?.trim() || 'Admin'
+
+if (seedAdminEmail && seedAdminPassword && seedAdminPassword.length >= 6) {
+  const existingAdmin = db
+    .prepare('SELECT id FROM users WHERE LOWER(email) = ?')
+    .get(seedAdminEmail)
+
+  if (!existingAdmin) {
+    const passwordHash = bcrypt.hashSync(seedAdminPassword, 10)
+    runTransaction(() => {
+      const insertRes = db
+        .prepare(
+          `INSERT INTO users (full_name, email, password_hash, role, status)
+           VALUES (?, ?, ?, 'admin', 'active')`
+        )
+        .run(seedAdminName, seedAdminEmail, passwordHash)
+
+      const newAdminId = Number(insertRes.lastInsertRowid)
+      // Khởi tạo sẵn 2 ví mặc định (Tiền mặt & Ngân hàng) giống luồng đăng ký chuẩn
+      const insertWallet = db.prepare(
+        'INSERT INTO wallets (user_id, name, type, balance, icon, color) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      insertWallet.run(newAdminId, 'Tiền mặt', 'cash', 0, 'banknote', '#16A34A')
+      insertWallet.run(newAdminId, 'Ngân hàng', 'bank', 0, 'landmark', '#2563EB')
+    })
+    console.log(`Đã khởi tạo tài khoản Admin mặc định: ${seedAdminEmail}`)
+  }
+}
+
 // Đọc danh sách email được chỉ định làm Admin trong biến môi trường ADMIN_EMAILS (cách nhau bằng dấu phẩy)
 const envAdminEmails = (process.env.ADMIN_EMAILS || '')
   .split(',')
