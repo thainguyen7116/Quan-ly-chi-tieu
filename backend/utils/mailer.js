@@ -178,8 +178,8 @@ async function verifyEmailMailboxExists(email) {
   }
 
   // Bước 5: Kết nối SMTP tới máy chủ MX ưu tiên cao nhất (validMx[0]) để dò hộp thư đích
-  // Nếu chạy trên cloud chặn cổng 25 (đặt SKIP_SMTP_PROBE=true) thì bỏ qua bước dò cổng 25 để phản hồi ngay lập tức
-  if (process.env.SKIP_SMTP_PROBE === 'true') {
+  // Trên Render (tự gắn RENDER=true) hoặc khi đặt SKIP_SMTP_PROBE=true, tường lửa chặn cổng 25 nên bỏ qua để không mất 5 giây chờ timeout
+  if (process.env.SKIP_SMTP_PROBE === 'true' || process.env.RENDER === 'true') {
     return { verified: false, reason: 'probe_skipped' }
   }
   // Kiểm tra trực tiếp trên máy chủ MX (ví dụ gmail-smtp-in.l.google.com) xem hộp thư có thật không
@@ -222,7 +222,41 @@ function buildOtpText({ fullName, otp, introLine }) {
   ].join('\n')
 }
 
-// === 4. Các kênh gửi email (Brevo HTTP API, Resend HTTP API & Nodemailer SMTP / Gmail) ===
+// === 4. Các kênh gửi email (Google Apps Script HTTPS, Brevo, Resend & Nodemailer SMTP) ===
+// Gửi email trực tiếp từ chính Gmail của bạn qua Google Apps Script Web App (HTTPS cổng 443 — không cần tạo thêm tài khoản bên thứ 3)
+async function sendViaGoogleScript({ to, subject, text, html }) {
+  const scriptUrl = process.env.GMAIL_SCRIPT_URL?.trim()
+  const secret = process.env.GMAIL_SCRIPT_SECRET?.trim() || ''
+
+  // Bước 1: Gửi POST JSON tới Web App URL của Google Apps Script (fetch tự theo dõi redirect 302 của Google)
+  const res = await fetch(scriptUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    redirect: 'follow',
+    body: JSON.stringify({ secret, to, subject, text, html }),
+  })
+
+  // Bước 2: Đọc phản hồi JSON từ Apps Script và kiểm tra cờ `ok`
+  const rawText = await res.text()
+  let data = {}
+  try {
+    data = JSON.parse(rawText)
+  } catch {
+    const err = new Error('Google Apps Script chưa cấp quyền truy cập "Anyone" hoặc sai URL Web App')
+    err.status = 502
+    throw err
+  }
+
+  if (!res.ok || data.ok === false) {
+    const err = new Error(data.error || 'Gửi email OTP qua Google Apps Script thất bại')
+    err.status = 502
+    throw err
+  }
+
+  console.log(`[MAILER:google-script] Đã gửi OTP -> tới ${to}`)
+  return { sent: true, mode: 'google-script', to }
+}
+
 // Gửi email qua HTTPS API của Brevo (cổng 443 — không bao giờ bị Render/cloud chặn cổng SMTP, gửi được tới mọi Gmail miễn phí 300 thư/ngày)
 async function sendViaBrevo({ to, subject, text, html }) {
   const apiKey = process.env.BREVO_API_KEY?.trim()
@@ -343,7 +377,10 @@ async function sendTransactionalEmail({ to, subject, text, html }) {
     throw err
   }
 
-  // Bước 2: Ưu tiên gửi qua HTTPS API (Brevo hoặc Resend) để tránh bị server cloud chặn cổng SMTP 465/587
+  // Bước 2: Ưu tiên gửi qua HTTPS (Google Apps Script, Brevo hoặc Resend) để không bị server cloud chặn cổng SMTP 465/587
+  if (process.env.GMAIL_SCRIPT_URL?.trim()) {
+    return sendViaGoogleScript({ to: recipient, subject, text, html })
+  }
   if (process.env.BREVO_API_KEY?.trim()) {
     return sendViaBrevo({ to: recipient, subject, text, html })
   }
@@ -355,7 +392,7 @@ async function sendTransactionalEmail({ to, subject, text, html }) {
   const smtpConfig = createSmtpConfig()
   if (!smtpConfig) {
     const err = new Error(
-      'Máy chủ chưa cấu hình email gửi OTP (BREVO_API_KEY, RESEND_API_KEY hoặc GMAIL_USER / GMAIL_APP_PASSWORD).'
+      'Máy chủ chưa cấu hình email gửi OTP (GMAIL_SCRIPT_URL, BREVO_API_KEY, RESEND_API_KEY hoặc GMAIL_USER / GMAIL_APP_PASSWORD).'
     )
     err.status = 503
     throw err
