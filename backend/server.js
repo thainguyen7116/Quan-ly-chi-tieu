@@ -46,10 +46,20 @@ const PORT = process.env.PORT || 5000
 app.set('trust proxy', 1)
 
 // Đọc danh sách domain Frontend được phép gọi API (phân tách bằng dấu phẩy trong biến CLIENT_URL)
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean)
+// Tự động bỏ dấu "/" thừa ở cuối để tránh lỗi CORS nếu dán link từ thanh địa chỉ trình duyệt
+const DEFAULT_ALLOWED_ORIGINS = [
+  'http://localhost:5173',
+  'https://quan-ly-chi-tieu-five-fawn.vercel.app',
+]
+const allowedOrigins = Array.from(
+  new Set([
+    ...DEFAULT_ALLOWED_ORIGINS,
+    ...(process.env.CLIENT_URL || '')
+      .split(',')
+      .map((o) => o.trim().replace(/\/+$/, ''))
+      .filter(Boolean),
+  ])
+)
 
 // Tự động gắn các HTTP security headers (XSS, Clickjacking, MIME sniffing...)
 app.use(helmet())
