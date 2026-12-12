@@ -178,6 +178,10 @@ async function verifyEmailMailboxExists(email) {
   }
 
   // Bước 5: Kết nối SMTP tới máy chủ MX ưu tiên cao nhất (validMx[0]) để dò hộp thư đích
+  // Nếu chạy trên cloud chặn cổng 25 (đặt SKIP_SMTP_PROBE=true) thì bỏ qua bước dò cổng 25 để phản hồi ngay lập tức
+  if (process.env.SKIP_SMTP_PROBE === 'true') {
+    return { verified: false, reason: 'probe_skipped' }
+  }
   // Kiểm tra trực tiếp trên máy chủ MX (ví dụ gmail-smtp-in.l.google.com) xem hộp thư có thật không
   const probe = await probeSmtpMailbox(validMx[0].exchange, normalized, 5000)
   // Chỉ chặn khi máy chủ MX khẳng định rõ ràng hộp thư không tồn tại ('not_found')
@@ -218,7 +222,46 @@ function buildOtpText({ fullName, otp, introLine }) {
   ].join('\n')
 }
 
-// === 4. Các kênh gửi email (Resend HTTP API & Nodemailer SMTP / Gmail) ===
+// === 4. Các kênh gửi email (Brevo HTTP API, Resend HTTP API & Nodemailer SMTP / Gmail) ===
+// Gửi email qua HTTPS API của Brevo (cổng 443 — không bao giờ bị Render/cloud chặn cổng SMTP, gửi được tới mọi Gmail miễn phí 300 thư/ngày)
+async function sendViaBrevo({ to, subject, text, html }) {
+  const apiKey = process.env.BREVO_API_KEY?.trim()
+  const senderEmail = process.env.MAIL_FROM_ADDRESS?.trim() || process.env.GMAIL_USER?.trim()
+  if (!senderEmail) {
+    const err = new Error('Thiếu địa chỉ email người gửi (MAIL_FROM_ADDRESS hoặc GMAIL_USER) để gửi qua Brevo')
+    err.status = 500
+    throw err
+  }
+
+  // Bước 1: Gọi POST tới endpoint Transactional Email của Brevo bằng HTTPS kèm header api-key
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: {
+      'api-key': apiKey,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      sender: { name: 'Sổ Chi Tiêu', email: senderEmail },
+      to: [{ email: to }],
+      subject,
+      textContent: text,
+      htmlContent: html,
+    }),
+  })
+
+  // Bước 2: Đọc JSON phản hồi và báo lỗi rõ ràng nếu Brevo từ chối (sai key hoặc sender chưa xác minh)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const err = new Error(data?.message || 'Gửi email OTP qua Brevo thất bại')
+    err.status = 502
+    throw err
+  }
+
+  console.log(`[MAILER:brevo] Đã gửi OTP từ ${senderEmail} -> tới ${to} (messageId: ${data.messageId || 'ok'})`)
+  return { sent: true, mode: 'brevo', to, id: data.messageId }
+}
+
 // Gửi email thông qua HTTP API của Resend (được ưu tiên dùng nếu biến RESEND_API_KEY được cấu hình)
 async function sendViaResend({ to, subject, text, html }) {
   const apiKey = process.env.RESEND_API_KEY?.trim()
@@ -300,7 +343,10 @@ async function sendTransactionalEmail({ to, subject, text, html }) {
     throw err
   }
 
-  // Bước 2: Ưu tiên gửi qua Resend API nếu có RESEND_API_KEY
+  // Bước 2: Ưu tiên gửi qua HTTPS API (Brevo hoặc Resend) để tránh bị server cloud chặn cổng SMTP 465/587
+  if (process.env.BREVO_API_KEY?.trim()) {
+    return sendViaBrevo({ to: recipient, subject, text, html })
+  }
   if (process.env.RESEND_API_KEY?.trim()) {
     return sendViaResend({ to: recipient, subject, text, html })
   }
@@ -309,7 +355,7 @@ async function sendTransactionalEmail({ to, subject, text, html }) {
   const smtpConfig = createSmtpConfig()
   if (!smtpConfig) {
     const err = new Error(
-      'Máy chủ chưa cấu hình email gửi OTP (GMAIL_USER / GMAIL_APP_PASSWORD hoặc SMTP / RESEND_API_KEY) trong backend/.env.'
+      'Máy chủ chưa cấu hình email gửi OTP (BREVO_API_KEY, RESEND_API_KEY hoặc GMAIL_USER / GMAIL_APP_PASSWORD).'
     )
     err.status = 503
     throw err
