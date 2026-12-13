@@ -10,7 +10,7 @@
  *    lên Vercel người dùng mở App là nhận ngay phiên bản mới nhất.
  */
 
-const CACHE_NAME = 'so-chi-tieu-pwa-v1'
+const CACHE_NAME = 'so-chi-tieu-pwa-v2'
 const APP_SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/apple-touch-icon.png', '/icons/icon-192.png']
 
 // Bước 1: Khi cài Service Worker -> cache trước các tài nguyên tĩnh cơ bản và kích hoạt ngay
