@@ -220,7 +220,7 @@ export default function FeedbackModal({ isOpen, onClose }) {
                   <p className="text-xs text-[#1F2E29] dark:text-[#E7F0EC] whitespace-pre-line">{fb.content}</p>
                   {fb.admin_reply && (
                     <div className="mt-1.5 p-2.5 rounded-lg bg-[#EAF3F0] dark:bg-[#183028] border border-[#CBE0D8] dark:border-[#2B4C41] text-xs text-[#1F5B48] dark:text-[#8AE5C5]">
-                      <span className="font-bold">Phản hồi từ Chủ dự án: </span>
+                      <span className="font-bold">Phản hồi từ Sổ Chi Tiêu: </span>
                       {fb.admin_reply}
                     </div>
                   )}

@@ -509,7 +509,7 @@ export default function Settings() {
                   </span>
                 </div>
                 <p className="text-xs text-[#6B5A3B] dark:text-[#D5C39C] mt-0.5">
-                  Chấm sao, báo lỗi hoặc đề xuất tính năng mới cho chủ dự án
+                  Chấm sao, báo lỗi hoặc gửi góp ý để ứng dụng hoàn thiện hơn
                 </p>
               </div>
             </div>

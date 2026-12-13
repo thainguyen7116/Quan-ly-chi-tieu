@@ -86,7 +86,7 @@ export function NotificationModal({
           <p className="text-xs text-[#5E746C] dark:text-[#93ABA1]">
             {unreadCount > 0
               ? `Bạn có ${unreadCount} thông báo mới chưa đọc`
-              : 'Thông báo thay đổi & tính năng mới từ chủ dự án'}
+              : 'Các bản cập nhật & tính năng mới của ứng dụng'}
           </p>
           {unreadCount > 0 && (
             <button
@@ -110,7 +110,7 @@ export function NotificationModal({
             </div>
             <p className="text-sm font-semibold text-[#1F2E29] dark:text-[#E7F0EC]">Không có thông báo nào</p>
             <p className="text-xs text-[#6B8279] dark:text-[#93ABA1] max-w-xs mx-auto leading-relaxed">
-              Khi chủ dự án cập nhật giao diện hoặc thêm tính năng mới, thông báo sẽ hiện ngay tại đây.
+              Khi ứng dụng có cập nhật hoặc tính năng mới, thông báo sẽ hiển thị tại đây.
             </p>
           </div>
         ) : (

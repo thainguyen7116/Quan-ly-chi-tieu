@@ -948,7 +948,7 @@ export default function Guide() {
                 Chuông thông báo
               </div>
               <p className="text-[#5E746C] dark:text-[#93ABA1] leading-relaxed">
-                Khi có tính năng mới hoặc cập nhật từ chủ dự án, biểu tượng chuông ở góc trên sẽ hiện số đỏ — bấm vào để
+                Khi ứng dụng có cập nhật hoặc tính năng mới, biểu tượng chuông ở góc trên sẽ hiện số đỏ — bấm vào để
                 xem chi tiết.
               </p>
             </div>
@@ -960,7 +960,7 @@ export default function Guide() {
               </div>
               <p className="text-[#5E746C] dark:text-[#93ABA1] leading-relaxed">
                 Cần thêm tính năng hoặc thấy chỗ nào khó dùng? Bấm <strong>Góp ý &amp; Đánh giá</strong> để chấm sao và
-                nhắn trực tiếp cho chủ dự án.
+                gửi góp ý cho mình nhé.
               </p>
             </div>
           </div>
