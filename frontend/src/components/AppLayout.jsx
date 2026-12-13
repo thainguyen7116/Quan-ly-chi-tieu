@@ -196,7 +196,7 @@ export default function AppLayout() {
               <p className="text-[11px] text-[#6B8279] dark:text-[#93ABA1] mt-0.5 truncate">Tài chính cá nhân</p>
             </div>
           </Link>
-          <NotificationBell onOpenFeedback={openFeedbackModal} />
+          <NotificationBell />
         </div>
 
         {/* Nút hành động chính (CTA): mở modal ghi giao dịch mới từ bất kỳ trang nào */}
@@ -345,7 +345,7 @@ export default function AppLayout() {
 
           {/* Cụm phím tắt bên phải: Chuông thông báo, Quản trị (nếu là admin), Ví tiền và Avatar */}
           <div className="flex items-center gap-1.5">
-            <NotificationBell onOpenFeedback={openFeedbackModal} />
+            <NotificationBell />
             {user?.role === 'admin' && (
               <NavLink
                 to="/admin"

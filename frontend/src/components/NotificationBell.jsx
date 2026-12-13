@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
-import { Bell, CheckCheck, Megaphone, Sparkles, Star, Wrench } from 'lucide-react'
+import { Bell, CheckCheck, Megaphone, Sparkles, Wrench } from 'lucide-react'
 import { announcementService } from '../services/announcementService'
 import Modal from './ui/Modal'
 import Skeleton from './ui/Skeleton'
@@ -49,7 +49,7 @@ function formatDateTime(raw) {
   }).format(d)
 }
 
-export default function NotificationBell({ onOpenFeedback, className = '' }) {
+export default function NotificationBell({ className = '' }) {
   const [isOpen, setIsOpen] = useState(false)
   const [announcements, setAnnouncements] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
@@ -136,7 +136,7 @@ export default function NotificationBell({ onOpenFeedback, className = '' }) {
       <Modal
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
-        title="Thông báo từ Sổ Chi Tiêu"
+        title="Thông báo cập nhật"
         maxWidthClass="sm:max-w-lg"
       >
         <div className="space-y-4">
@@ -219,24 +219,6 @@ export default function NotificationBell({ onOpenFeedback, className = '' }) {
                   </div>
                 )
               })}
-            </div>
-          )}
-
-          {/* Nút chuyển nhanh sang Góp ý & Đánh giá */}
-          {onOpenFeedback && (
-            <div className="pt-3 border-t border-[#ECF2EF] dark:border-[#1E2D28] flex items-center justify-between gap-2">
-              <span className="text-xs text-[#5E746C] dark:text-[#93ABA1]">Bạn có ý tưởng tính năng mới?</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsOpen(false)
-                  onOpenFeedback()
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EAF3F0] dark:bg-[#183028] hover:bg-[#DCEBE5] dark:hover:bg-[#1F3D33] text-xs font-bold text-[#236350] dark:text-[#6EE7B7] transition"
-              >
-                <Star className="w-3.5 h-3.5" />
-                Góp ý & Đánh giá
-              </button>
             </div>
           )}
         </div>
