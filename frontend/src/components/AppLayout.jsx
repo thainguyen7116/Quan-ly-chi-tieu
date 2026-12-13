@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Star } from 'lucide-react'
+import { BookOpen, Star } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { adminService } from '../services/adminService'
 import BrandMark from './ui/BrandMark'
@@ -274,8 +274,15 @@ export default function AppLayout() {
           )}
         </nav>
 
-        {/* Nút Góp ý & Đánh giá 1-5 sao gọn ngay trên chân Sidebar */}
-        <div className="px-3 pb-2">
+        {/* Lối tắt Hướng dẫn sử dụng & Góp ý 1-5 sao gọn ngay trên chân Sidebar */}
+        <div className="px-3 pb-2 space-y-0.5">
+          <Link
+            to="/guide"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-[#4E645C] dark:text-[#9BB2A8] hover:bg-[#F4F8F6] dark:hover:bg-[#1A2723] hover:text-[#236350] dark:hover:text-[#6EE7B7] transition"
+          >
+            <BookOpen className="w-4 h-4 text-[#2D7A63] dark:text-[#5CC9A7] shrink-0" />
+            Hướng dẫn sử dụng
+          </Link>
           <button
             type="button"
             onClick={openFeedbackModal}

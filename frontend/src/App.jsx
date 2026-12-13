@@ -21,11 +21,12 @@ import ProtectedRoute from './components/ProtectedRoute'
 import AdminRoute from './components/AdminRoute'
 import AppLayout from './components/AppLayout'
 
-// Tải lười (code-splitting) nhóm trang xác thực công khai
+// Tải lười (code-splitting) nhóm trang công khai (xác thực + hướng dẫn sử dụng)
 const Login = lazy(() => import('./pages/Login'))
 const Register = lazy(() => import('./pages/Register'))
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
 const ResetPassword = lazy(() => import('./pages/ResetPassword'))
+const Guide = lazy(() => import('./pages/Guide'))
 
 // Tải lười nhóm trang nghiệp vụ chính (chỉ tải chunk khi người dùng điều hướng tới)
 const Dashboard = lazy(() => import('./pages/Dashboard'))
@@ -78,6 +79,7 @@ export default function App() {
               <Route path="/register" element={<Register />} />
               <Route path="/forgot-password" element={<ForgotPassword />} />
               <Route path="/reset-password" element={<ResetPassword />} />
+              <Route path="/guide" element={<Guide />} />
 
               {/* Nhóm route bảo vệ: bắt buộc đã đăng nhập qua ProtectedRoute */}
               <Route element={<ProtectedRoute />}>

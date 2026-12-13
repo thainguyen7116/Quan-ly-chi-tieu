@@ -18,7 +18,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Camera, Moon, Smartphone, Star, Sun, X } from 'lucide-react'
+import { BookOpen, Camera, Moon, Smartphone, Star, Sun, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
 import { usePwaInstall } from '../hooks/usePwaInstall'
@@ -648,6 +648,25 @@ export default function Settings() {
             </div>
             <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7] shrink-0">→</span>
           </button>
+
+          {/* Mục chuyển sang trang Hướng dẫn sử dụng chi tiết cho người mới */}
+          <Link
+            to="/guide"
+            className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] hover:bg-[#E8F7EF] dark:hover:bg-[#1F352E] border border-[#DCECE3] dark:border-[#253630] transition"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg bg-[#EAF3F0] dark:bg-[#183028] text-[#2D7A63] dark:text-[#5CC9A7] flex items-center justify-center shrink-0">
+                <BookOpen className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">Hướng dẫn sử dụng</p>
+                <p className="text-xs text-[#6B8074] dark:text-[#93ABA1]">
+                  Xem cách dùng từng mục kèm hình ảnh minh họa và ví dụ thực tế
+                </p>
+              </div>
+            </div>
+            <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7] shrink-0">→</span>
+          </Link>
         </div>
       </div>
 

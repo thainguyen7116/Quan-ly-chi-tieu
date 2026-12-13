@@ -11,7 +11,7 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Smartphone } from 'lucide-react'
+import { BookOpen, Smartphone } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { usePwaInstall } from '../hooks/usePwaInstall'
 import AuthShell from '../components/AuthShell'
@@ -85,6 +85,13 @@ export default function Login() {
               Cài đặt thành ứng dụng trên điện thoại / máy tính
             </button>
           )}
+          <Link
+            to="/guide"
+            className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#5E746C] dark:text-[#93ABA1] hover:text-[#2D7A63] dark:hover:text-[#5CC9A7] transition"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            Lần đầu sử dụng? Xem hướng dẫn kèm hình ảnh
+          </Link>
         </div>
       }
     >
