@@ -102,35 +102,46 @@ async function getAdminUserRow(userId) {
 // 1. Tổng quan hệ thống (GET /api/admin/overview)
 router.get('/overview', async (req, res, next) => {
   try {
-    // Bước 1: Gom toàn bộ chỉ số thống kê tài khoản trong 1 câu truy vấn SQL tổng hợp trên bảng users
-    const userStats = await db
-      .prepare(
-        `SELECT
-          COUNT(*) AS totalUsers,
-          SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS activeUsers,
-          SUM(CASE WHEN status = 'locked' THEN 1 ELSE 0 END) AS lockedUsers,
-          SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END) AS adminUsers,
-          SUM(CASE WHEN datetime(created_at) >= datetime('now', '-7 days') THEN 1 ELSE 0 END) AS newUsers7d,
-          SUM(CASE WHEN datetime(created_at) >= datetime('now', '-30 days') THEN 1 ELSE 0 END) AS newUsers30d,
-          SUM(CASE WHEN last_login_at IS NOT NULL AND datetime(last_login_at) >= datetime('now', '-7 days') THEN 1 ELSE 0 END) AS activeLast7d
-         FROM users`
-      )
-      .get()
-
-    // Bước 2: Đếm tổng số lượng ví, giao dịch, ngân sách, góp ý & thông báo trên toàn hệ thống
-    const totalWallets = (await db.prepare('SELECT COUNT(*) AS count FROM wallets').get()).count
-    const totalTransactions = (await db.prepare('SELECT COUNT(*) AS count FROM transactions').get()).count
-    const totalBudgets = (await db.prepare('SELECT COUNT(*) AS count FROM budgets').get()).count
-    const feedbackStats = await db
-      .prepare(
-        `SELECT
-          COUNT(*) AS totalFeedbacks,
-          SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END) AS unreadFeedbacks,
-          AVG(rating) AS avgRating
-         FROM feedbacks`
-      )
-      .get()
-    const totalAnnouncements = (await db.prepare('SELECT COUNT(*) AS count FROM announcements').get()).count
+    // Bước 1 & 2: Chạy song song 6 truy vấn thống kê toàn hệ thống bằng Promise.all để giảm độ trễ mạng trên Turso Cloud
+    const [
+      userStats,
+      walletsRow,
+      txRow,
+      budgetsRow,
+      feedbackStats,
+      announcementsRow,
+    ] = await Promise.all([
+      db
+        .prepare(
+          `SELECT
+            COUNT(*) AS totalUsers,
+            SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS activeUsers,
+            SUM(CASE WHEN status = 'locked' THEN 1 ELSE 0 END) AS lockedUsers,
+            SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END) AS adminUsers,
+            SUM(CASE WHEN datetime(created_at) >= datetime('now', '-7 days') THEN 1 ELSE 0 END) AS newUsers7d,
+            SUM(CASE WHEN datetime(created_at) >= datetime('now', '-30 days') THEN 1 ELSE 0 END) AS newUsers30d,
+            SUM(CASE WHEN last_login_at IS NOT NULL AND datetime(last_login_at) >= datetime('now', '-7 days') THEN 1 ELSE 0 END) AS activeLast7d
+           FROM users`
+        )
+        .get(),
+      db.prepare('SELECT COUNT(*) AS count FROM wallets').get(),
+      db.prepare('SELECT COUNT(*) AS count FROM transactions').get(),
+      db.prepare('SELECT COUNT(*) AS count FROM budgets').get(),
+      db
+        .prepare(
+          `SELECT
+            COUNT(*) AS totalFeedbacks,
+            SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END) AS unreadFeedbacks,
+            AVG(rating) AS avgRating
+           FROM feedbacks`
+        )
+        .get(),
+      db.prepare('SELECT COUNT(*) AS count FROM announcements').get(),
+    ])
+    const totalWallets = walletsRow?.count || 0
+    const totalTransactions = txRow?.count || 0
+    const totalBudgets = budgetsRow?.count || 0
+    const totalAnnouncements = announcementsRow?.count || 0
 
     // Bước 3: Ép kiểu Number an toàn (phòng SUM trả về null khi bảng rỗng) rồi trả JSON cho dashboard Admin
     res.json({
@@ -336,6 +347,7 @@ router.patch('/users/:id/role', validate(updateRoleSchema), async (req, res, nex
         `${target.role} → ${role}`
       )
     })
+    authMiddleware.invalidateCache(targetId)
 
     // Bước 5: Trả về thông báo và dữ liệu mới nhất của tài khoản vừa cập nhật
     res.json({
@@ -402,6 +414,7 @@ router.patch('/users/:id/status', validate(updateStatusSchema), async (req, res,
         status === 'locked' ? 'Đã khóa và thu hồi phiên đăng nhập' : 'Đã mở khóa tài khoản'
       )
     })
+    authMiddleware.invalidateCache(targetId)
 
     // Bước 5: Trả về kết quả kèm dữ liệu user đã cập nhật
     res.json({
@@ -437,6 +450,7 @@ router.post('/users/:id/force-logout', async (req, res, next) => {
       await db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(targetId)
       await logAdminAction(req.user.id, target, 'force_logout', 'Thu hồi toàn bộ phiên đăng nhập')
     })
+    authMiddleware.invalidateCache(targetId)
 
     res.json({
       success: true,
@@ -476,6 +490,7 @@ router.post('/users/:id/reset-password', validate(adminResetPasswordSchema), asy
         .run(hash, targetId)
       await logAdminAction(req.user.id, target, 'reset_password', 'Đặt lại mật khẩu và thu hồi phiên cũ')
     })
+    authMiddleware.invalidateCache(targetId)
 
     // Bước 5: Trả mật khẩu tạm 1 lần duy nhất cho Admin gửi lại cho người dùng
     res.json({
@@ -523,6 +538,7 @@ router.delete('/users/:id', async (req, res, next) => {
       await db.prepare('DELETE FROM transactions WHERE user_id = ?').run(targetId)
       await db.prepare('DELETE FROM users WHERE id = ?').run(targetId)
     })
+    authMiddleware.invalidateCache(targetId)
 
     res.json({
       success: true,

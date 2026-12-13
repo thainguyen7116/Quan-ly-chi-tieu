@@ -739,6 +739,7 @@ router.post('/reset-password', validate(resetPasswordOtpSchema), async (req, res
         .prepare('UPDATE password_reset_otps SET used_at = CURRENT_TIMESTAMP WHERE id = ?')
         .run(targetRecordId)
     })
+    authMiddleware.invalidateCache(targetUserId)
 
     // Bước cuối 3: Trả thông báo thành công để người dùng quay lại trang đăng nhập
     res.json({
@@ -793,6 +794,7 @@ router.put('/password', authMiddleware, validate(changePasswordSchema), async (r
     await db
       .prepare('UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?')
       .run(newHash, nextVersion, req.user.id)
+    authMiddleware.invalidateCache(req.user.id)
 
     // Bước 4: Cấp lại JWT mới gắn nextVersion để thiết bị hiện tại không bị đăng xuất
     const token = signAuthToken({ id: user.id, email: user.email, token_version: nextVersion })
@@ -879,6 +881,7 @@ router.post('/logout-all', authMiddleware, async (req, res, next) => {
     // Bước 2: Tăng token_version lên 1 -> toàn bộ JWT đã cấp trên các thiết bị khác sẽ lập tức bị từ chối ở authMiddleware
     const nextVersion = (user.token_version ?? 0) + 1
     await db.prepare('UPDATE users SET token_version = ? WHERE id = ?').run(nextVersion, req.user.id)
+    authMiddleware.invalidateCache(req.user.id)
 
     // Bước 3: Ký và trả JWT mới cho riêng phiên hiện tại để người dùng tiếp tục sử dụng bình thường
     const token = signAuthToken({ id: user.id, email: user.email, token_version: nextVersion })
@@ -910,6 +913,7 @@ router.delete('/account', authMiddleware, validate(deleteAccountSchema), async (
       await db.prepare('DELETE FROM transactions WHERE user_id = ?').run(req.user.id)
       await db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id)
     })
+    authMiddleware.invalidateCache(req.user.id)
 
     // Bước 3: Trả xác nhận đã xóa tài khoản hoàn toàn
     res.json({ success: true, message: 'Đã xóa tài khoản vĩnh viễn' })

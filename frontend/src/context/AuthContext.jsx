@@ -2,85 +2,123 @@
  * CONTEXT XÁC THỰC NGƯỜI DÙNG (AuthContext)
  * ------------------------------------------------------------
  * Giữ trạng thái đăng nhập toàn cục cho toàn bộ ứng dụng:
- * - Khi mở app (`useEffect`): nếu `localStorage` có `token`, tự gọi `GET /api/auth/me`
- *   để lấy thông tin user mới nhất (họ tên, avatar, theme, role...).
+ * - Tối ưu mở app tức thì: đọc nhanh bản snapshot `user_cache` trong localStorage (nếu có kèm token)
+ *   để hiển thị giao diện ngay lập tức, đồng thời gọi ngầm `GET /api/auth/me` xác thực & đồng bộ mới nhất.
  * - Cung cấp các hàm: `login`, `register`, `completeRegister`, `logout`, `updateUser`.
  * - Mọi component con chỉ cần gọi `useAuth()` để đọc `user` hoặc cập nhật sau khi đổi profile/avatar.
  */
 import { createContext, useContext, useState, useEffect } from 'react'
 import { authService } from '../services/authService'
+import { clearApiCache } from '../services/api'
+
+const USER_CACHE_KEY = 'user_cache'
+
+function readCachedUser() {
+  try {
+    const token = localStorage.getItem('token')
+    if (!token) return null
+    const raw = localStorage.getItem(USER_CACHE_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function writeCachedUser(userObj) {
+  try {
+    if (userObj) {
+      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(userObj))
+    } else {
+      localStorage.removeItem(USER_CACHE_KEY)
+    }
+  } catch {
+    // Bỏ qua nếu bộ nhớ localStorage bị đầy (vd: avatar lớn trên chế độ ẩn danh)
+  }
+}
 
 // Khởi tạo React Context chứa thông tin xác thực dùng chung toàn ứng dụng
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
-  // Thông tin người dùng hiện tại (`null` nếu chưa đăng nhập)
-  const [user, setUser] = useState(null)
-  // Cờ báo đang kiểm tra phiên đăng nhập ban đầu để ProtectedRoute chờ trước khi redirect
-  const [loading, setLoading] = useState(true)
+  const initialCached = readCachedUser()
+  // Thông tin người dùng hiện tại: nạp sẵn từ cache nếu đã đăng nhập trước đó để tránh màn hình chờ trắng
+  const [user, setUser] = useState(initialCached)
+  // Chỉ hiện màn hình chờ khởi tạo khi có token nhưng chưa có snapshot cache
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('token') && !initialCached))
 
-  // Khôi phục phiên đăng nhập từ localStorage mỗi khi tải lại trang (F5)
+  // Xác thực lại phiên đăng nhập từ server mỗi khi mở app (chạy ngầm nếu đã có cache)
   useEffect(() => {
     const initAuth = async () => {
-      // Đọc JWT đã lưu; nếu không có token thì kết thúc kiểm tra ngay
       const token = localStorage.getItem('token')
       if (!token) {
+        writeCachedUser(null)
         setLoading(false)
         return
       }
       try {
-        // Gọi API xác thực token và lấy dữ liệu user mới nhất từ server
         const res = await authService.getMe()
         setUser(res.data.user)
+        writeCachedUser(res.data.user)
       } catch {
-        // Token hết hạn, bị thu hồi hoặc không hợp lệ -> xóa sạch để buộc đăng nhập lại
+        clearApiCache()
         localStorage.removeItem('token')
+        writeCachedUser(null)
         setUser(null)
       } finally {
-        // Dù thành công hay lỗi đều tắt trạng thái loading khởi tạo
         setLoading(false)
       }
     }
     initAuth()
   }, [])
 
-  // Đăng nhập bằng email/mật khẩu: lưu JWT vào localStorage và cập nhật state `user`
+  // Đăng nhập bằng email/mật khẩu: xóa cache cũ, lưu JWT & snapshot user
   const login = async (email, password) => {
+    clearApiCache()
     const res = await authService.login({ email, password })
     localStorage.setItem('token', res.data.token)
+    writeCachedUser(res.data.user)
     setUser(res.data.user)
     return res.data
   }
 
   // Đăng ký trực tiếp (luồng 1 bước): lưu token và đăng nhập ngay cho người dùng mới
   const register = async (full_name, email, password) => {
+    clearApiCache()
     const res = await authService.register({ full_name, email, password })
     localStorage.setItem('token', res.data.token)
+    writeCachedUser(res.data.user)
     setUser(res.data.user)
     return res.data
   }
 
   // Hoàn tất bước cuối của luồng đăng ký xác thực OTP 3 bước (đặt mật khẩu bằng register_token)
   const completeRegister = async (register_token, password) => {
+    clearApiCache()
     const res = await authService.completeRegister({ register_token, password })
     localStorage.setItem('token', res.data.token)
+    writeCachedUser(res.data.user)
     setUser(res.data.user)
     return res.data
   }
 
-  // Đăng xuất: xóa token khỏi trình duyệt và đặt `user` về null
+  // Đăng xuất: xóa token, cache API và snapshot user
   const logout = () => {
+    clearApiCache()
     localStorage.removeItem('token')
+    writeCachedUser(null)
     setUser(null)
   }
 
-  // Gộp (merge) các trường vừa thay đổi (họ tên, avatar, theme...) vào state `user` hiện có
+  // Gộp (merge) các trường vừa thay đổi (họ tên, avatar, theme...) vào state `user` và đồng bộ cache
   const updateUser = (nextUser) => {
-    setUser((prev) => (prev ? { ...prev, ...nextUser } : nextUser))
+    setUser((prev) => {
+      const merged = prev ? { ...prev, ...nextUser } : nextUser
+      writeCachedUser(merged)
+      return merged
+    })
   }
 
   return (
-    // Phân phối state và các hành động xác thực xuống toàn bộ cây component con
     <AuthContext.Provider
       value={{ user, loading, login, register, completeRegister, logout, updateUser }}
     >

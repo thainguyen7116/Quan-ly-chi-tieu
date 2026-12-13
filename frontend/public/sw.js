@@ -3,14 +3,13 @@
  * sw.js — Service Worker cho ứng dụng PWA "Sổ Chi Tiêu"
  * ============================================================================
  * Mục tiêu:
- *  - Giúp Chrome / Edge / Android nhận diện web đủ chuẩn PWA để hiện nút
- *    "Cài đặt ứng dụng" trực tiếp ra màn hình chính (chế độ standalone).
+ *  - Giúp Chrome / Edge / Android / iOS nhận diện web đủ chuẩn PWA (chế độ standalone).
  *  - KHÔNG bao giờ cache API (`/api/*`) để số liệu tài chính luôn tươi mới.
- *  - Dùng chiến lược Network-First cho trang HTML để mỗi lần push code mới
- *    lên Vercel người dùng mở App là nhận ngay phiên bản mới nhất.
+ *  - Network-First cho trang HTML để mỗi lần push code mới lên Vercel người dùng mở App nhận bản mới ngay.
+ *  - Cache-First cho file tĩnh đã gắn hash (`/assets/*`), icon và ảnh hướng dẫn (`/guide/*`) để mở trang cực nhanh.
  */
 
-const CACHE_NAME = 'so-chi-tieu-pwa-v2'
+const CACHE_NAME = 'so-chi-tieu-pwa-v3'
 const APP_SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/apple-touch-icon.png', '/icons/icon-192.png']
 
 // Bước 1: Khi cài Service Worker -> cache trước các tài nguyên tĩnh cơ bản và kích hoạt ngay
@@ -31,7 +30,7 @@ self.addEventListener('activate', (event) => {
   )
 })
 
-// Bước 3: Xử lý fetch — bỏ qua request ngoài GET hoặc API; ưu tiên mạng cho trang điều hướng
+// Bước 3: Xử lý fetch — bỏ qua request ngoài GET hoặc API; Network-First cho HTML; Cache-First cho static assets
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET') return
@@ -55,16 +54,27 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Với icon & file tĩnh: ưu tiên mạng, fallback cache nếu mất kết nối
-  event.respondWith(
-    fetch(request)
-      .then((res) => {
-        if (res.ok && (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/'))) {
-          const copy = res.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {})
-        }
-        return res
+  // Với bundle JS/CSS gắn hash (`/assets/*`), icon và ảnh hướng dẫn (`/guide/*`): Cache-First để mở tức thì
+  if (
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.startsWith('/icons/') ||
+    url.pathname.startsWith('/guide/')
+  ) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached
+        return fetch(request).then((res) => {
+          if (res.ok) {
+            const copy = res.clone()
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {})
+          }
+          return res
+        })
       })
-      .catch(() => caches.match(request))
-  )
+    )
+    return
+  }
+
+  // Các file tĩnh khác: ưu tiên mạng, fallback cache nếu mất kết nối
+  event.respondWith(fetch(request).catch(() => caches.match(request)))
 })

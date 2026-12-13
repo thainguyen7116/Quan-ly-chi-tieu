@@ -16,6 +16,14 @@ createRoot(document.getElementById('root')).render(
   </StrictMode>
 )
 
+// Chặn thao tác chụm tay thu phóng (pinch-to-zoom) trên iOS Safari / PWA để ứng dụng mượt và chắc tay như app gốc
+if (typeof window !== 'undefined') {
+  const preventGestureZoom = (e) => e.preventDefault()
+  document.addEventListener('gesturestart', preventGestureZoom, { passive: false })
+  document.addEventListener('gesturechange', preventGestureZoom, { passive: false })
+  document.addEventListener('gestureend', preventGestureZoom, { passive: false })
+}
+
 // Đăng ký Service Worker ở bản production để hỗ trợ cài đặt ứng dụng PWA (standalone) trên điện thoại & máy tính
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {

@@ -35,97 +35,103 @@ router.get('/summary', async (req, res, next) => {
     // Định dạng `YYYY-MM` dùng để lọc giao dịch theo tháng bằng `strftime('%Y-%m', transaction_date)`
     const ym = `${year}-${String(month).padStart(2, '0')}`
 
-    // Bước 2: KPI 1 - Tính tổng số dư hiện tại của toàn bộ các ví đang hoạt động (`is_archived = 0`)
-    // `COALESCE(..., 0)` đảm bảo trả về 0 nếu user chưa có ví nào
-    const { totalBalance } = await db
-      .prepare('SELECT COALESCE(SUM(balance), 0) AS totalBalance FROM wallets WHERE user_id = ? AND is_archived = 0')
-      .get(req.user.id)
+    // Bước 2: Chạy song song 6 truy vấn đọc độc lập bằng Promise.all để giảm từ 6 vòng mạng xuống còn 1 vòng khi dùng Turso Cloud
+    const [
+      balanceRow,
+      incomeExpenseRow,
+      rawCategories,
+      recentTransactions,
+      rawBudgets,
+      budgetLimitRow,
+    ] = await Promise.all([
+      // KPI 1: Tổng số dư toàn bộ ví đang hoạt động (`is_archived = 0`)
+      db
+        .prepare('SELECT COALESCE(SUM(balance), 0) AS totalBalance FROM wallets WHERE user_id = ? AND is_archived = 0')
+        .get(req.user.id),
 
-    // Bước 3: KPI 2 - Tính tổng Thu (`income`) và tổng Chi (`expense`) trong tháng `ym`
-    // Các giao dịch chuyển ví nội bộ (`type = 'transfer'`) không khớp 2 nhánh CASE nên tự động bị loại trừ, không làm lệch báo cáo Thu/Chi
-    const { totalIncome, totalExpense } = await db
-      .prepare(
-        `SELECT
-           COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS totalIncome,
-           COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS totalExpense
-         FROM transactions
-         WHERE user_id = ? AND strftime('%Y-%m', transaction_date) = ?`
-      )
-      .get(req.user.id, ym)
+      // KPI 2: Tổng Thu (`income`) và tổng Chi (`expense`) trong tháng `ym` (tự loại `transfer`)
+      db
+        .prepare(
+          `SELECT
+             COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS totalIncome,
+             COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS totalExpense
+           FROM transactions
+           WHERE user_id = ? AND strftime('%Y-%m', transaction_date) = ?`
+        )
+        .get(req.user.id, ym),
 
-    // Bước 4: Thống kê cơ cấu chi tiêu theo từng danh mục trong tháng để vẽ biểu đồ tròn (PieChart)
-    // - Chỉ lấy khoản Chi (`t.type = 'expense'`), LEFT JOIN `categories` phòng trường hợp danh mục bị thiếu (fallback 'Khác')
-    // - GROUP BY `t.category_id` để cộng dồn `SUM(t.amount)` cho từng danh mục và sắp giảm dần theo số tiền chi (`value DESC`)
-    const rawCategories = await db
-      .prepare(
-        `SELECT
-           t.category_id,
-           COALESCE(c.name, 'Khác') AS name,
-           COALESCE(c.color, '#64748B') AS color,
-           COALESCE(c.icon, 'tag') AS icon,
-           SUM(t.amount) AS value
-         FROM transactions t
-         LEFT JOIN categories c ON t.category_id = c.id
-         WHERE t.user_id = ? AND t.type = 'expense' AND strftime('%Y-%m', t.transaction_date) = ?
-         GROUP BY t.category_id
-         ORDER BY value DESC`
-      )
-      .all(req.user.id, ym)
+      // Cơ cấu chi tiêu theo danh mục (PieChart)
+      db
+        .prepare(
+          `SELECT
+             t.category_id,
+             COALESCE(c.name, 'Khác') AS name,
+             COALESCE(c.color, '#64748B') AS color,
+             COALESCE(c.icon, 'tag') AS icon,
+             SUM(t.amount) AS value
+           FROM transactions t
+           LEFT JOIN categories c ON t.category_id = c.id
+           WHERE t.user_id = ? AND t.type = 'expense' AND strftime('%Y-%m', t.transaction_date) = ?
+           GROUP BY t.category_id
+           ORDER BY value DESC`
+        )
+        .all(req.user.id, ym),
+
+      // 5 giao dịch gần nhất trong tháng
+      db
+        .prepare(
+          `SELECT t.*,
+                  w.name AS wallet_name,
+                  c.name AS category_name, c.icon AS category_icon, c.color AS category_color
+           FROM transactions t
+           JOIN wallets w ON t.wallet_id = w.id
+           LEFT JOIN categories c ON t.category_id = c.id
+           WHERE t.user_id = ? AND strftime('%Y-%m', t.transaction_date) = ?
+           ORDER BY t.transaction_date DESC, t.id DESC
+           LIMIT 5`
+        )
+        .all(req.user.id, ym),
+
+      // Top 3 ngân sách sát/vượt hạn mức nhất trong tháng
+      db
+        .prepare(
+          `SELECT
+             b.id,
+             b.amount_limit,
+             c.name AS category_name,
+             c.icon AS category_icon,
+             c.color AS category_color,
+             COALESCE(SUM(t.amount), 0) AS spent
+           FROM budgets b
+           JOIN categories c ON b.category_id = c.id
+           LEFT JOIN transactions t
+             ON t.category_id = b.category_id
+             AND t.user_id = b.user_id
+             AND t.type = 'expense'
+             AND strftime('%Y-%m', t.transaction_date) = ?
+           WHERE b.user_id = ? AND b.month = ? AND b.year = ?
+           GROUP BY b.id
+           ORDER BY (CAST(COALESCE(SUM(t.amount), 0) AS REAL) / b.amount_limit) DESC
+           LIMIT 3`
+        )
+        .all(ym, req.user.id, month, year),
+
+      // Tổng hạn mức kế hoạch tháng để đối chiếu vượt thu nhập / vượt số dư
+      db
+        .prepare('SELECT COALESCE(SUM(amount_limit), 0) AS totalBudgetLimit FROM budgets WHERE user_id = ? AND month = ? AND year = ?')
+        .get(req.user.id, month, year),
+    ])
+
+    const totalBalance = Number(balanceRow?.totalBalance || 0)
+    const totalIncome = Number(incomeExpenseRow?.totalIncome || 0)
+    const totalExpense = Number(incomeExpenseRow?.totalExpense || 0)
+    const totalBudgetLimit = Number(budgetLimitRow?.totalBudgetLimit || 0)
 
     // Tính tỷ trọng phần trăm (%) của từng danh mục trên tổng chi tháng (`totalExpense`), làm tròn 1 chữ số thập phân
-    // Kiểm tra `totalExpense > 0` để tránh lỗi chia cho 0
     const expenseByCategory = rawCategories.map((item) => ({
       ...item,
       percentage: totalExpense > 0 ? Math.round((item.value / totalExpense) * 1000) / 10 : 0,
     }))
-
-    // Bước 5: Lấy 5 giao dịch gần nhất trong tháng `ym` (gồm cả Thu, Chi và Chuyển ví) để hiển thị widget "Giao dịch gần đây"
-    // - JOIN `wallets` lấy tên ví; LEFT JOIN `categories` vì giao dịch `transfer` không gắn danh mục
-    // - Sắp xếp ngày mới nhất trước, cùng ngày thì bản ghi tạo sau (`t.id DESC`) lên trước, giới hạn 5 dòng
-    const recentTransactions = await db
-      .prepare(
-        `SELECT t.*,
-                w.name AS wallet_name,
-                c.name AS category_name, c.icon AS category_icon, c.color AS category_color
-         FROM transactions t
-         JOIN wallets w ON t.wallet_id = w.id
-         LEFT JOIN categories c ON t.category_id = c.id
-         WHERE t.user_id = ? AND strftime('%Y-%m', t.transaction_date) = ?
-         ORDER BY t.transaction_date DESC, t.id DESC
-         LIMIT 5`
-      )
-      .all(req.user.id, ym)
-
-    // Bước 6: Lấy Top 3 ngân sách có tỷ lệ sử dụng cao nhất trong tháng (cần chú ý nhất)
-    // - LEFT JOIN `transactions` lọc khoản chi cùng danh mục & tháng ngay trong mệnh đề ON để không làm mất ngân sách chưa chi (`spent = 0`)
-    // - Ép `CAST(... AS REAL)` trước khi chia cho `b.amount_limit` để SQLite thực hiện phép chia số thực thay vì chia nguyên
-    const rawBudgets = await db
-      .prepare(
-        `SELECT
-           b.id,
-           b.amount_limit,
-           c.name AS category_name,
-           c.icon AS category_icon,
-           c.color AS category_color,
-           COALESCE(SUM(t.amount), 0) AS spent
-         FROM budgets b
-         JOIN categories c ON b.category_id = c.id
-         LEFT JOIN transactions t
-           ON t.category_id = b.category_id
-           AND t.user_id = b.user_id
-           AND t.type = 'expense'
-           AND strftime('%Y-%m', t.transaction_date) = ?
-         WHERE b.user_id = ? AND b.month = ? AND b.year = ?
-         GROUP BY b.id
-         ORDER BY (CAST(COALESCE(SUM(t.amount), 0) AS REAL) / b.amount_limit) DESC
-         LIMIT 3`
-      )
-      .all(ym, req.user.id, month, year)
-
-    // Tính tổng hạn mức toàn bộ ngân sách tháng để xác định kế hoạch tổng có vượt thu nhập hoặc số dư ví không
-    const { totalBudgetLimit } = await db
-      .prepare('SELECT COALESCE(SUM(amount_limit), 0) AS totalBudgetLimit FROM budgets WHERE user_id = ? AND month = ? AND year = ?')
-      .get(req.user.id, month, year)
 
     // Cờ cảnh báo mức kế hoạch tổng tháng (đồng bộ quy tắc với API `/api/budgets`)
     const planOverIncome = totalIncome > 0 && totalBudgetLimit > totalIncome

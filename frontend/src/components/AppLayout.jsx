@@ -17,15 +17,17 @@
  *    `refreshKey` trong `useEffect` để tự tải lại số liệu mới nhất.
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import toast from 'react-hot-toast'
 import { BookOpen, Star } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { adminService } from '../services/adminService'
+import { announcementService } from '../services/announcementService'
 import BrandMark from './ui/BrandMark'
 import UserAvatar from './ui/UserAvatar'
 import TransactionModal from './TransactionModal'
-import NotificationBell from './NotificationBell'
+import { NotificationBellButton, NotificationModal } from './NotificationBell'
 import FeedbackModal from './FeedbackModal'
 
 // ==================== HẰNG SỐ & COMPONENT PHỤ ====================
@@ -126,6 +128,27 @@ export default function AppLayout() {
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false)
   // Số góp ý mới chưa đọc hiển thị dạng badge trên menu Quản trị (chỉ tải khi là Admin)
   const [unreadFeedbacks, setUnreadFeedbacks] = useState(0)
+  // Trạng thái Thông báo cập nhật (quản lý 1 lần duy nhất tại AppLayout để tránh gọi trùng API giữa Desktop/Mobile)
+  const [isNotifOpen, setIsNotifOpen] = useState(false)
+  const [announcements, setAnnouncements] = useState([])
+  const [unreadAnnouncements, setUnreadAnnouncements] = useState(0)
+  const [loadingNotif, setLoadingNotif] = useState(false)
+  const [markingAllNotif, setMarkingAllNotif] = useState(false)
+  // Lưu mốc thời gian gọi nền gần nhất để tránh gọi lại liên tục mỗi lần đóng bàn phím/chuyển tab
+  const lastBgSyncRef = useRef(0)
+
+  const loadAnnouncements = useCallback(async (showLoader = false) => {
+    if (showLoader) setLoadingNotif(true)
+    try {
+      const data = await announcementService.getAll()
+      setAnnouncements(data.announcements || [])
+      setUnreadAnnouncements(Number(data.unreadCount || 0))
+    } catch {
+      // Giữ im lặng khi tải nền để không làm phiền người dùng
+    } finally {
+      if (showLoader) setLoadingNotif(false)
+    }
+  }, [])
 
   const loadAdminUnread = useCallback(() => {
     if (user?.role !== 'admin') {
@@ -139,16 +162,60 @@ export default function AppLayout() {
   }, [user?.role])
 
   useEffect(() => {
+    lastBgSyncRef.current = Date.now()
+    loadAnnouncements(false)
     loadAdminUnread()
-    if (user?.role !== 'admin') return
+
+    const onAnnouncementsUpdated = () => loadAnnouncements(false)
     const onFeedbackChanged = () => loadAdminUnread()
-    window.addEventListener('admin-feedback-updated', onFeedbackChanged)
-    window.addEventListener('focus', onFeedbackChanged)
-    return () => {
-      window.removeEventListener('admin-feedback-updated', onFeedbackChanged)
-      window.removeEventListener('focus', onFeedbackChanged)
+    const onFocus = () => {
+      // Chỉ đồng bộ nền lại khi đã qua ít nhất 60 giây kể từ lần trước
+      if (Date.now() - lastBgSyncRef.current < 60_000) return
+      lastBgSyncRef.current = Date.now()
+      loadAnnouncements(false)
+      loadAdminUnread()
     }
-  }, [loadAdminUnread, user?.role])
+
+    window.addEventListener('announcements-updated', onAnnouncementsUpdated)
+    window.addEventListener('admin-feedback-updated', onFeedbackChanged)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.removeEventListener('announcements-updated', onAnnouncementsUpdated)
+      window.removeEventListener('admin-feedback-updated', onFeedbackChanged)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [loadAnnouncements, loadAdminUnread])
+
+  const openNotifModal = () => {
+    setIsNotifOpen(true)
+    loadAnnouncements(announcements.length === 0)
+  }
+
+  const handleReadAnnouncement = async (item) => {
+    if (item.is_read) return
+    setAnnouncements((prev) => prev.map((a) => (a.id === item.id ? { ...a, is_read: true } : a)))
+    setUnreadAnnouncements((c) => Math.max(0, c - 1))
+    try {
+      await announcementService.markRead(item.id)
+    } catch {
+      loadAnnouncements(false)
+    }
+  }
+
+  const handleReadAllAnnouncements = async () => {
+    if (unreadAnnouncements === 0 || markingAllNotif) return
+    setMarkingAllNotif(true)
+    try {
+      await announcementService.markAllRead()
+      setAnnouncements((prev) => prev.map((a) => ({ ...a, is_read: true })))
+      setUnreadAnnouncements(0)
+      toast.success('Đã đánh dấu đọc tất cả thông báo')
+    } catch {
+      toast.error('Không thể cập nhật trạng thái đọc')
+    } finally {
+      setMarkingAllNotif(false)
+    }
+  }
 
   const openFeedbackModal = () => setIsFeedbackOpen(true)
 
@@ -177,10 +244,10 @@ export default function AppLayout() {
 
   // ==================== GIAO DIỆN JSX ====================
   return (
-    <div className="min-h-screen bg-[#F6F8F7] dark:bg-[#0D1412] flex transition-colors">
+    <div className="min-h-screen bg-[#F6F8F7] dark:bg-[#0D1412] flex">
       {/* ==================== KHU VỰC 1: SIDEBAR DESKTOP (>= 1024px) ==================== */}
       {/* Cố định bên trái rộng w-64 (256px), tự động ẩn trên màn hình nhỏ hơn `lg` */}
-      <aside className="hidden lg:flex lg:flex-col w-64 bg-white dark:bg-[#141E1B] border-r border-[#DCE7E2] dark:border-[#253630] fixed inset-y-0 left-0 z-30 transition-colors">
+      <aside className="hidden lg:flex lg:flex-col w-64 bg-white dark:bg-[#141E1B] border-r border-[#DCE7E2] dark:border-[#253630] fixed inset-y-0 left-0 z-30">
         {/* Logo thương hiệu (bấm về Tổng quan) + Chuông thông báo cập nhật */}
         <div className="px-4 py-4 flex items-center justify-between gap-2 border-b border-[#ECF2EF] dark:border-[#1E2D28]">
           <Link
@@ -196,7 +263,7 @@ export default function AppLayout() {
               <p className="text-[11px] text-[#6B8279] dark:text-[#93ABA1] mt-0.5 truncate">Tài chính cá nhân</p>
             </div>
           </Link>
-          <NotificationBell />
+          <NotificationBellButton unreadCount={unreadAnnouncements} onClick={openNotifModal} />
         </div>
 
         {/* Nút hành động chính (CTA): mở modal ghi giao dịch mới từ bất kỳ trang nào */}
@@ -331,8 +398,8 @@ export default function AppLayout() {
       {/* `lg:ml-64` chừa chỗ cho Sidebar cố định; `pb-28` chừa chỗ cho thanh điều hướng nổi (Floating Pill) trên Mobile */}
       <main className="flex-1 lg:ml-64 pb-28 lg:pb-10">
         {/* ==================== KHU VỰC 2: MOBILE HEADER (< 1024px) ==================== */}
-        {/* Thanh tiêu đề dính trên cùng (sticky top-0) kèm nền mờ kính; ẩn hoàn toàn trên Desktop */}
-        <header className="lg:hidden sticky top-0 z-20 bg-white/95 dark:bg-[#141E1B]/95 backdrop-blur-md border-b border-[#DCE7E2] dark:border-[#253630] px-4 py-3 flex items-center justify-between transition-colors">
+        {/* Thanh tiêu đề dính trên cùng (sticky top-0) nền đặc giúp cuộn mượt 60fps trên điện thoại */}
+        <header className="lg:hidden sticky top-0 z-20 bg-white dark:bg-[#141E1B] border-b border-[#DCE7E2] dark:border-[#253630] px-4 py-3 flex items-center justify-between">
           {/* Logo thu gọn về trang Tổng quan */}
           <Link
             to="/"
@@ -345,7 +412,7 @@ export default function AppLayout() {
 
           {/* Cụm phím tắt bên phải: Chuông thông báo, Quản trị (nếu là admin), Ví tiền và Avatar */}
           <div className="flex items-center gap-1.5">
-            <NotificationBell />
+            <NotificationBellButton unreadCount={unreadAnnouncements} onClick={openNotifModal} />
             {user?.role === 'admin' && (
               <NavLink
                 to="/admin"
@@ -399,12 +466,12 @@ export default function AppLayout() {
       {/* ==================== KHU VỰC 3: BOTTOM NAVIGATION MOBILE (< 1024px) ==================== */}
       {/* Thanh điều hướng dạng viên thuốc nổi (Floating Glass Pill) tách khỏi mép đáy theo phong cách hiện đại */}
       <div
-        className="lg:hidden fixed inset-x-0 z-30 px-3 pointer-events-none"
+        className="lg:hidden fixed inset-x-0 z-30 px-3 pointer-events-none transform-gpu"
         style={{ bottom: 'max(16px, calc(env(safe-area-inset-bottom) + 10px))' }}
       >
         <nav
           aria-label="Điều hướng chính"
-          className="pointer-events-auto max-w-[430px] mx-auto rounded-full bg-white/90 dark:bg-[#16221E]/90 backdrop-blur-xl border border-[#DCE7E2]/90 dark:border-white/10 p-1.5 shadow-[0_8px_30px_rgba(18,38,31,0.12),0_2px_6px_rgba(18,38,31,0.06)] dark:shadow-[0_10px_32px_rgba(0,0,0,0.55)] transition-colors"
+          className="pointer-events-auto max-w-[430px] mx-auto rounded-full bg-white/95 dark:bg-[#16221E]/95 backdrop-blur-md border border-[#DCE7E2]/90 dark:border-white/10 p-1.5 shadow-[0_8px_28px_rgba(18,38,31,0.12),0_2px_6px_rgba(18,38,31,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.55)]"
         >
           <div className="grid grid-cols-[1fr_1fr_52px_1fr_1fr] items-center gap-0.5">
             {/* Cột 1: Tổng quan */}
@@ -494,6 +561,18 @@ export default function AppLayout() {
 
       {/* ==================== MODAL GÓP Ý & ĐÁNH GIÁ 1-5 SAO DÙNG CHUNG ==================== */}
       <FeedbackModal isOpen={isFeedbackOpen} onClose={() => setIsFeedbackOpen(false)} />
+
+      {/* ==================== MODAL THÔNG BÁO CẬP NHẬT DÙNG CHUNG ==================== */}
+      <NotificationModal
+        isOpen={isNotifOpen}
+        onClose={() => setIsNotifOpen(false)}
+        announcements={announcements}
+        unreadCount={unreadAnnouncements}
+        loading={loadingNotif}
+        markingAll={markingAllNotif}
+        onReadItem={handleReadAnnouncement}
+        onReadAll={handleReadAllAnnouncements}
+      />
     </div>
   )
 }

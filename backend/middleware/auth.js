@@ -14,6 +14,19 @@
 const jwt = require('jsonwebtoken')
 const { db } = require('../db')
 
+// Bộ nhớ đệm ngắn (10 giây) cho trạng thái tài khoản nhằm giảm số vòng truy vấn Turso Cloud
+// khi frontend gọi nhiều API song song; tự xóa tức thì khi đổi mật khẩu, khóa hoặc thu hồi phiên.
+const AUTH_CACHE_TTL_MS = 10_000
+const authUserCache = new Map()
+
+function invalidateAuthCache(userId) {
+  if (userId !== undefined && userId !== null) {
+    authUserCache.delete(Number(userId))
+  } else {
+    authUserCache.clear()
+  }
+}
+
 // === 2. Middleware kiểm tra xác thực JWT & trạng thái tài khoản ===
 async function authMiddleware(req, res, next) {
   // Bước 1: Đọc header Authorization do frontend đính kèm trong mỗi request
@@ -37,10 +50,23 @@ async function authMiddleware(req, res, next) {
   }
 
   try {
-    // Bước 4: Truy vấn bảng users trong DB để lấy trạng thái mới nhất (role, status, token_version)
-    const user = await db
-      .prepare('SELECT id, email, role, status, token_version FROM users WHERE id = ?')
-      .get(decoded.id)
+    // Bước 4: Đọc trạng thái user từ cache ngắn hạn (hoặc DB nếu quá hạn 10s / chưa có trong cache)
+    const userId = Number(decoded.id)
+    const cached = authUserCache.get(userId)
+    let user
+    if (cached && cached.expiresAt > Date.now()) {
+      user = cached.user
+    } else {
+      user = await db
+        .prepare('SELECT id, email, role, status, token_version FROM users WHERE id = ?')
+        .get(userId)
+      if (user) {
+        if (authUserCache.size > 500) authUserCache.clear()
+        authUserCache.set(userId, { user, expiresAt: Date.now() + AUTH_CACHE_TTL_MS })
+      } else {
+        authUserCache.delete(userId)
+      }
+    }
 
     // Bước 5: Kiểm tra tài khoản còn tồn tại và đối chiếu token_version (`tv` trong JWT vs `token_version` trong DB)
     // Giúp vô hiệu hóa ngay lập tức mọi phiên cũ sau khi đổi mật khẩu, logout-all hoặc bị Admin ép đăng xuất
@@ -71,5 +97,7 @@ async function authMiddleware(req, res, next) {
     next(err)
   }
 }
+
+authMiddleware.invalidateCache = invalidateAuthCache
 
 module.exports = authMiddleware

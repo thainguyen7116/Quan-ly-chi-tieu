@@ -237,7 +237,7 @@ export default function Dashboard() {
       </div>
 
       {/* Nội dung biểu đồ & danh sách: hiện Skeleton khi đang tải */}
-      {loading ? (
+      {loading && !data ? (
         <Skeleton rows={4} />
       ) : (
         <>
@@ -268,6 +268,7 @@ export default function Dashboard() {
                           innerRadius={52}
                           outerRadius={84}
                           paddingAngle={3}
+                          animationDuration={280}
                           stroke={isDark ? '#141E1B' : '#FFFFFF'}
                         >
                           {/* Gán màu sắc tương ứng cho từng lát cắt danh mục */}
@@ -441,8 +442,8 @@ export default function Dashboard() {
                       wrapperStyle={{ fontSize: '12px', color: isDark ? '#CBE0D8' : '#1F2E29' }}
                     />
                     {/* Cột Thu nhập (xanh ngọc) và Cột Chi tiêu (đỏ) bo tròn đỉnh trên */}
-                    <Bar dataKey="income" fill={isDark ? '#399B7E' : '#2D7A63'} radius={[6, 6, 0, 0]} maxBarSize={30} />
-                    <Bar dataKey="expense" fill={isDark ? '#E05D5D' : '#D9534F'} radius={[6, 6, 0, 0]} maxBarSize={30} />
+                    <Bar dataKey="income" fill={isDark ? '#399B7E' : '#2D7A63'} radius={[6, 6, 0, 0]} maxBarSize={30} animationDuration={280} />
+                    <Bar dataKey="expense" fill={isDark ? '#E05D5D' : '#D9534F'} radius={[6, 6, 0, 0]} maxBarSize={30} animationDuration={280} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

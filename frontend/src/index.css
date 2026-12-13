@@ -32,6 +32,13 @@
     --expense-red: #F06A6A;
   }
 
+  html {
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overscroll-behavior-y: none;
+  }
+
   html,
   body,
   button,
@@ -39,15 +46,26 @@
   select,
   textarea {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Helvetica Neue", Arial, sans-serif;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
     background-color: var(--bg-page);
     color: var(--text-main);
+    touch-action: pan-x pan-y;
+    overscroll-behavior-y: none;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
-    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  /* Giữ cỡ chữ tối thiểu 16px cho ô nhập trên điện thoại để iOS Safari/PWA không tự phóng to màn hình khi chạm nhập liệu */
+  @media (max-width: 1023px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
   }
 
   button:not(:disabled),

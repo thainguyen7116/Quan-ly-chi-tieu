@@ -73,35 +73,41 @@ async function checkSpendingAlerts(userId, categoryId, type, transactionDate) {
   const month = Number(monthStr)
   const ym = `${yearStr}-${monthStr}`
 
-  // Bước 2: Kiểm tra cảnh báo ngân sách của riêng danh mục vừa chi
-  let budgetAlert = null
-  // Truy vấn bảng `budgets` JOIN `categories` để lấy hạn mức (`amount_limit`) và tên danh mục trong tháng/năm tương ứng
-  const budget = await db
-    .prepare(
-      `SELECT b.amount_limit, c.name AS category_name
-       FROM budgets b
-       JOIN categories c ON c.id = b.category_id
-       WHERE b.user_id = ? AND b.category_id = ? AND b.month = ? AND b.year = ?`
-    )
-    .get(userId, categoryId, month, year)
-
-  // Chỉ tính cảnh báo ngân sách nếu người dùng đã thiết lập hạn mức cho danh mục này trong tháng
-  if (budget) {
-    // Cộng tổng tiền thực tế đã chi (`type = 'expense'`) của danh mục trong tháng `ym` (COALESCE đảm bảo trả 0 khi chưa có dòng nào)
-    const { spent } = await db
+  // Bước 2 & 3: Chạy song song truy vấn hạn mức danh mục, tổng đã chi danh mục và tổng thu/chi toàn tháng
+  const [budget, catSpentRow, monthly] = await Promise.all([
+    db
+      .prepare(
+        `SELECT b.amount_limit, c.name AS category_name
+         FROM budgets b
+         JOIN categories c ON c.id = b.category_id
+         WHERE b.user_id = ? AND b.category_id = ? AND b.month = ? AND b.year = ?`
+      )
+      .get(userId, categoryId, month, year),
+    db
       .prepare(
         `SELECT COALESCE(SUM(amount), 0) AS spent
          FROM transactions
          WHERE user_id = ? AND category_id = ? AND type = 'expense'
            AND strftime('%Y-%m', transaction_date) = ?`
       )
-      .get(userId, categoryId, ym)
+      .get(userId, categoryId, ym),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS totalIncome,
+           COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS totalExpense
+         FROM transactions
+         WHERE user_id = ? AND strftime('%Y-%m', transaction_date) = ?`
+      )
+      .get(userId, ym),
+  ])
 
-    // Tính % đã sử dụng (làm tròn 1 chữ số thập phân bằng `* 1000 / 10`) và số tiền hạn mức còn lại
+  let budgetAlert = null
+  if (budget) {
+    const spent = Number(catSpentRow?.spent || 0)
     const percentage = Math.round((spent / budget.amount_limit) * 1000) / 10
     const remaining = budget.amount_limit - spent
 
-    // Phân cấp cảnh báo: >= 100% hoặc chi vượt hạn mức -> mức đỏ (`exceeded`); từ 70% đến < 100% -> mức vàng (`warning`)
     if (spent > budget.amount_limit || percentage >= 100) {
       budgetAlert = {
         level: 'exceeded',
@@ -123,20 +129,7 @@ async function checkSpendingAlerts(userId, categoryId, type, transactionDate) {
     }
   }
 
-  // Bước 3: Kiểm tra cảnh báo tổng chi toàn tháng vượt tổng thu nhập toàn tháng
   let incomeAlert = null
-  // Tính tổng Thu và tổng Chi trong tháng `ym` bằng SUM có điều kiện; giao dịch `transfer` tự động bị loại vì không khớp 2 nhánh CASE
-  const monthly = await db
-    .prepare(
-      `SELECT
-         COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS totalIncome,
-         COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS totalExpense
-       FROM transactions
-       WHERE user_id = ? AND strftime('%Y-%m', transaction_date) = ?`
-    )
-    .get(userId, ym)
-
-  // Chỉ bật cảnh báo khi tháng đó đã có ghi nhận thu nhập (`totalIncome > 0`) và tổng chi vượt tổng thu
   if (monthly.totalIncome > 0 && monthly.totalExpense > monthly.totalIncome) {
     incomeAlert = {
       level: 'exceeded',
@@ -215,46 +208,41 @@ router.get('/', async (req, res, next) => {
     // Ghép toàn bộ điều kiện thành chuỗi WHERE hoàn chỉnh dùng chung cho cả 2 truy vấn (tổng hợp và lấy trang)
     const whereSQL = whereClauses.join(' AND ')
 
-    // Bước 4: Tính tổng số dòng thỏa bộ lọc & tổng Thu/Chi trên toàn bộ tập lọc (không tính `transfer` vào Thu/Chi)
-    // Phải LEFT JOIN `categories` vì `whereSQL` có thể lọc theo tên danh mục (`c.name`)
-    const summaryRow = await db
-      .prepare(
-        `SELECT
-           COUNT(*) AS total,
-           COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS totalIncome,
-           COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS totalExpense
-         FROM transactions t
-         LEFT JOIN categories c ON t.category_id = c.id
-         WHERE ${whereSQL}`
-      )
-      .get(...params)
-
-    // Bước 5: Chuẩn hóa tham số phân trang: `page >= 1`, `limit` trong khoảng 1..100 để tránh truy vấn quá nặng
+    // Bước 4 & 5: Chuẩn hóa phân trang trước rồi chạy song song truy vấn tổng hợp + truy vấn danh sách trang hiện tại
     const pageNum = Math.max(1, parseInt(page, 10) || 1)
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20))
     const offset = (pageNum - 1) * limitNum
-    const totalPages = Math.max(1, Math.ceil(summaryRow.total / limitNum))
 
-    // Bước 6: Truy vấn danh sách giao dịch của trang hiện tại
-    // - JOIN `wallets w` lấy thông tin ví nguồn (mọi giao dịch đều có ví nguồn)
-    // - LEFT JOIN `wallets w2` lấy tên ví đích (chỉ có giá trị với giao dịch `transfer`)
-    // - LEFT JOIN `categories c` lấy tên/icon/màu danh mục (có thể NULL với `transfer`)
-    // - Sắp xếp theo ngày giao dịch mới nhất trước, cùng ngày thì giao dịch tạo sau (`id DESC`) lên trước
-    const transactions = await db
-      .prepare(
-        `SELECT t.*,
-                w.name AS wallet_name, w.type AS wallet_type, w.color AS wallet_color,
-                w2.name AS to_wallet_name,
-                c.name AS category_name, c.icon AS category_icon, c.color AS category_color
-         FROM transactions t
-         JOIN wallets w ON t.wallet_id = w.id
-         LEFT JOIN wallets w2 ON t.to_wallet_id = w2.id
-         LEFT JOIN categories c ON t.category_id = c.id
-         WHERE ${whereSQL}
-         ORDER BY t.transaction_date DESC, t.id DESC
-         LIMIT ? OFFSET ?`
-      )
-      .all(...params, limitNum, offset)
+    const [summaryRow, transactions] = await Promise.all([
+      db
+        .prepare(
+          `SELECT
+             COUNT(*) AS total,
+             COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS totalIncome,
+             COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS totalExpense
+           FROM transactions t
+           LEFT JOIN categories c ON t.category_id = c.id
+           WHERE ${whereSQL}`
+        )
+        .get(...params),
+      db
+        .prepare(
+          `SELECT t.*,
+                  w.name AS wallet_name, w.type AS wallet_type, w.color AS wallet_color,
+                  w2.name AS to_wallet_name,
+                  c.name AS category_name, c.icon AS category_icon, c.color AS category_color
+           FROM transactions t
+           JOIN wallets w ON t.wallet_id = w.id
+           LEFT JOIN wallets w2 ON t.to_wallet_id = w2.id
+           LEFT JOIN categories c ON t.category_id = c.id
+           WHERE ${whereSQL}
+           ORDER BY t.transaction_date DESC, t.id DESC
+           LIMIT ? OFFSET ?`
+        )
+        .all(...params, limitNum, offset),
+    ])
+
+    const totalPages = Math.max(1, Math.ceil(summaryRow.total / limitNum))
 
     // Bước 7: Trả danh sách giao dịch kèm tóm tắt Thu/Chi và thông tin phân trang
     res.json({
@@ -284,19 +272,18 @@ router.post('/', validate(transactionSchema), async (req, res, next) => {
     // Bước 1: Lấy dữ liệu đã qua kiểm tra của `transactionSchema`
     const { wallet_id, category_id, type, amount, note, transaction_date } = req.body
 
-    // Bước 2: Xác minh ví tồn tại, thuộc user hiện tại và chưa bị lưu trữ (`is_archived = 0`)
-    const wallet = await db
-      .prepare('SELECT id FROM wallets WHERE id = ? AND user_id = ? AND is_archived = 0')
-      .get(wallet_id, req.user.id)
+    // Bước 2 & 3: Xác minh song song ví và danh mục hợp lệ trong 1 vòng truy vấn DB
+    const [wallet, category] = await Promise.all([
+      db
+        .prepare('SELECT id FROM wallets WHERE id = ? AND user_id = ? AND is_archived = 0')
+        .get(wallet_id, req.user.id),
+      db
+        .prepare('SELECT id, type FROM categories WHERE id = ? AND (is_default = 1 OR user_id = ?)')
+        .get(category_id, req.user.id),
+    ])
     if (!wallet) {
       return res.status(404).json({ success: false, message: 'Ví không tồn tại' })
     }
-
-    // Bước 3: Xác minh danh mục tồn tại (là danh mục mặc định hoặc danh mục cá nhân của user)
-    // và kiểm tra loại danh mục (`category.type`) phải khớp với loại giao dịch (`income` đi với `income`, `expense` đi với `expense`)
-    const category = await db
-      .prepare('SELECT id, type FROM categories WHERE id = ? AND (is_default = 1 OR user_id = ?)')
-      .get(category_id, req.user.id)
     if (!category) {
       return res.status(404).json({ success: false, message: 'Danh mục không tồn tại' })
     }

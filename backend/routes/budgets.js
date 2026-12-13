@@ -77,27 +77,24 @@ async function getMonthlyFinancialContext(userId, month, year) {
   // Chuẩn hóa chuỗi `YYYY-MM` để so khớp với `strftime('%Y-%m', transaction_date)` của SQLite
   const ym = `${year}-${String(month).padStart(2, '0')}`
 
-  // Truy vấn 1: Đọc bảng `transactions` lấy tổng Thu (`income`) và tổng Chi (`expense`) trong tháng `ym`
-  // Các giao dịch chuyển ví (`transfer`) không khớp nhánh CASE nào nên tự động bị loại trừ
-  const txRow = await db
-    .prepare(
-      `SELECT
-         COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS monthlyIncome,
-         COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS totalMonthlyExpense
-       FROM transactions
-       WHERE user_id = ? AND strftime('%Y-%m', transaction_date) = ?`
-    )
-    .get(userId, ym)
-
-  // Truy vấn 2: Cộng tổng số dư các ví đang hoạt động (`is_archived = 0`) làm mốc đối chiếu dự phòng khi tháng chưa có thu nhập
-  const walletRow = await db
-    .prepare('SELECT COALESCE(SUM(balance), 0) AS totalBalance FROM wallets WHERE user_id = ? AND is_archived = 0')
-    .get(userId)
-
-  // Truy vấn 3: Cộng tổng tất cả hạn mức ngân sách đã đặt trong tháng/năm này
-  const budgetRow = await db
-    .prepare('SELECT COALESCE(SUM(amount_limit), 0) AS totalLimit FROM budgets WHERE user_id = ? AND month = ? AND year = ?')
-    .get(userId, month, year)
+  // Chạy song song 3 truy vấn đọc bằng Promise.all để giảm độ trễ mạng trên Turso Cloud
+  const [txRow, walletRow, budgetRow] = await Promise.all([
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS monthlyIncome,
+           COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS totalMonthlyExpense
+         FROM transactions
+         WHERE user_id = ? AND strftime('%Y-%m', transaction_date) = ?`
+      )
+      .get(userId, ym),
+    db
+      .prepare('SELECT COALESCE(SUM(balance), 0) AS totalBalance FROM wallets WHERE user_id = ? AND is_archived = 0')
+      .get(userId),
+    db
+      .prepare('SELECT COALESCE(SUM(amount_limit), 0) AS totalLimit FROM budgets WHERE user_id = ? AND month = ? AND year = ?')
+      .get(userId, month, year),
+  ])
 
   // Ép kiểu `Number(...)` và mặc định 0 để đảm bảo đầu ra luôn là số học an toàn
   return {
@@ -150,39 +147,35 @@ router.get('/', async (req, res, next) => {
     const ym = `${year}-${String(month).padStart(2, '0')}`
     const remainingDays = getRemainingDays(month, year)
 
-    // Bước 2: Lấy bối cảnh tài chính tháng (tổng thu, tổng chi toàn tháng, tổng số dư ví) để đối chiếu độ khả thi của kế hoạch
-    const finCtx = await getMonthlyFinancialContext(req.user.id, month, year)
+    // Bước 2 & 3: Chạy song song bối cảnh tài chính tháng và danh sách ngân sách tháng để giảm vòng mạng DB
+    const [finCtx, rows] = await Promise.all([
+      getMonthlyFinancialContext(req.user.id, month, year),
+      db
+        .prepare(
+          `SELECT
+             b.id,
+             b.category_id,
+             b.month,
+             b.year,
+             b.amount_limit,
+             c.name AS category_name,
+             c.icon AS category_icon,
+             c.color AS category_color,
+             COALESCE(SUM(t.amount), 0) AS spent
+           FROM budgets b
+           JOIN categories c ON b.category_id = c.id
+           LEFT JOIN transactions t
+             ON t.category_id = b.category_id
+             AND t.user_id = b.user_id
+             AND t.type = 'expense'
+             AND strftime('%Y-%m', t.transaction_date) = ?
+           WHERE b.user_id = ? AND b.month = ? AND b.year = ?
+           GROUP BY b.id
+           ORDER BY (CAST(COALESCE(SUM(t.amount), 0) AS REAL) / b.amount_limit) DESC, b.id ASC`
+        )
+        .all(ym, req.user.id, month, year),
+    ])
     const { monthlyIncome, totalMonthlyExpense, totalBalance } = finCtx
-
-    // Bước 3: Truy vấn danh sách ngân sách tháng từ bảng `budgets`:
-    // - JOIN `categories` lấy tên, icon, màu sắc danh mục
-    // - LEFT JOIN `transactions` lọc đúng danh mục, user, `type = 'expense'` và tháng `ym` để tính tổng tiền đã chi (`spent`)
-    //   (đặt điều kiện lọc `transactions` trong ON thay vì WHERE để danh mục chưa chi đồng nào vẫn giữ lại với `spent = 0`)
-    // - GROUP BY `b.id` và sắp xếp theo tỷ lệ đã chi (`spent / amount_limit`) giảm dần để các mục sát/vượt hạn mức nổi lên đầu
-    const rows = await db
-      .prepare(
-        `SELECT
-           b.id,
-           b.category_id,
-           b.month,
-           b.year,
-           b.amount_limit,
-           c.name AS category_name,
-           c.icon AS category_icon,
-           c.color AS category_color,
-           COALESCE(SUM(t.amount), 0) AS spent
-         FROM budgets b
-         JOIN categories c ON b.category_id = c.id
-         LEFT JOIN transactions t
-           ON t.category_id = b.category_id
-           AND t.user_id = b.user_id
-           AND t.type = 'expense'
-           AND strftime('%Y-%m', t.transaction_date) = ?
-         WHERE b.user_id = ? AND b.month = ? AND b.year = ?
-         GROUP BY b.id
-         ORDER BY (CAST(COALESCE(SUM(t.amount), 0) AS REAL) / b.amount_limit) DESC, b.id ASC`
-      )
-      .all(ym, req.user.id, month, year)
 
     // Bước 4: Tính các chỉ số tổng hợp kế hoạch tháng (tổng hạn mức, tổng đã chi trong các mục có ngân sách, mức vượt thu/số dư)
     const totalLimit = rows.reduce((sum, r) => sum + r.amount_limit, 0)
