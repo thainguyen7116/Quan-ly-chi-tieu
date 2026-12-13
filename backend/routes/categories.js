@@ -47,7 +47,7 @@ const categorySchema = z.object({
 // ============================================================
 
 // GET /api/categories?type=expense|income - Lấy danh sách danh mục hiển thị cho người dùng
-router.get('/', (req, res, next) => {
+router.get('/', async (req, res, next) => {
   try {
     // Bước 1: Đọc bộ lọc tùy chọn `type` từ query string (`income` hoặc `expense`)
     const { type } = req.query
@@ -65,7 +65,7 @@ router.get('/', (req, res, next) => {
 
     // Bước 4: Sắp xếp danh mục mặc định lên trước (`is_default DESC`), sau đó theo thứ tự ID tăng dần (`id ASC`)
     sql += ' ORDER BY is_default DESC, id ASC'
-    const categories = db.prepare(sql).all(...params)
+    const categories = await db.prepare(sql).all(...params)
 
     // Bước 5: Trả danh sách danh mục về frontend
     res.json({ success: true, data: categories })
@@ -75,14 +75,14 @@ router.get('/', (req, res, next) => {
 })
 
 // POST /api/categories - Tạo danh mục riêng cho người dùng hiện tại
-router.post('/', validate(categorySchema), (req, res, next) => {
+router.post('/', validate(categorySchema), async (req, res, next) => {
   try {
     // Bước 1: Lấy dữ liệu đã được Zod chuẩn hóa (trim + giá trị mặc định cho `icon`, `color`)
     const { name, type, icon, color } = req.body
 
     // Bước 2: Kiểm tra trùng tên (không phân biệt hoa/thường nhờ `LOWER(...)`) trong cùng nhóm `type`
     // So khớp trên cả danh mục mặc định lẫn danh mục cá nhân của user để tránh tạo trùng với mục hệ thống
-    const existing = db
+    const existing = await db
       .prepare(
         'SELECT id FROM categories WHERE type = ? AND LOWER(name) = LOWER(?) AND (is_default = 1 OR user_id = ?)'
       )
@@ -94,14 +94,14 @@ router.post('/', validate(categorySchema), (req, res, next) => {
     }
 
     // Bước 3: Thêm bản ghi danh mục mới vào bảng `categories` với `is_default = 0` (đánh dấu là danh mục cá nhân)
-    const result = db
+    const result = await db
       .prepare(
         'INSERT INTO categories (user_id, name, type, icon, color, is_default) VALUES (?, ?, ?, ?, ?, 0)'
       )
       .run(req.user.id, name, type, icon, color)
 
     // Bước 4: Truy vấn lại bản ghi vừa chèn để trả đầy đủ dữ liệu kèm mã HTTP 201 (Created)
-    const category = db.prepare('SELECT * FROM categories WHERE id = ?').get(Number(result.lastInsertRowid))
+    const category = await db.prepare('SELECT * FROM categories WHERE id = ?').get(Number(result.lastInsertRowid))
     res.status(201).json({ success: true, data: category })
   } catch (err) {
     next(err)
@@ -110,11 +110,11 @@ router.post('/', validate(categorySchema), (req, res, next) => {
 
 // PUT /api/categories/:id - Sửa danh mục riêng của người dùng
 // Dùng `categorySchema.partial()` để cho phép cập nhật 1 hoặc nhiều trường tùy ý mà không cần gửi lại cả object
-router.put('/:id', validate(categorySchema.partial()), (req, res, next) => {
+router.put('/:id', validate(categorySchema.partial()), async (req, res, next) => {
   try {
     // Bước 1: Tìm danh mục theo `id`, bắt buộc thuộc về `req.user.id` VÀ `is_default = 0`
     // Điều kiện `is_default = 0` đảm bảo không ai có thể sửa danh mục mặc định của hệ thống
-    const category = db
+    const category = await db
       .prepare('SELECT * FROM categories WHERE id = ? AND user_id = ? AND is_default = 0')
       .get(req.params.id, req.user.id)
 
@@ -131,12 +131,12 @@ router.put('/:id', validate(categorySchema.partial()), (req, res, next) => {
     }
 
     // Bước 3: Lưu các thay đổi vào bảng `categories` (kèm `user_id = ?` ở mệnh đề WHERE để cách ly dữ liệu)
-    db.prepare(
+    await db.prepare(
       'UPDATE categories SET name = ?, type = ?, icon = ?, color = ? WHERE id = ? AND user_id = ?'
     ).run(updated.name, updated.type, updated.icon, updated.color, category.id, req.user.id)
 
     // Bước 4: Đọc lại bản ghi sau khi cập nhật và trả về cho client
-    const newCat = db.prepare('SELECT * FROM categories WHERE id = ?').get(category.id)
+    const newCat = await db.prepare('SELECT * FROM categories WHERE id = ?').get(category.id)
     res.json({ success: true, data: newCat })
   } catch (err) {
     next(err)
@@ -144,10 +144,10 @@ router.put('/:id', validate(categorySchema.partial()), (req, res, next) => {
 })
 
 // DELETE /api/categories/:id - Xóa danh mục riêng
-router.delete('/:id', (req, res, next) => {
+router.delete('/:id', async (req, res, next) => {
   try {
     // Bước 1: Kiểm tra danh mục có tồn tại, thuộc user hiện tại và KHÔNG phải danh mục mặc định (`is_default = 0`)
-    const category = db
+    const category = await db
       .prepare('SELECT * FROM categories WHERE id = ? AND user_id = ? AND is_default = 0')
       .get(req.params.id, req.user.id)
 
@@ -157,9 +157,11 @@ router.delete('/:id', (req, res, next) => {
 
     // Bước 2: Đếm số giao dịch trong bảng `transactions` đang tham chiếu tới `category.id` này
     // Nếu đã có giao dịch gắn với danh mục thì chặn xóa để bảo toàn báo cáo thống kê theo danh mục
-    const txCount = db
-      .prepare('SELECT COUNT(*) as count FROM transactions WHERE category_id = ? AND user_id = ?')
-      .get(category.id, req.user.id).count
+    const txCount = (
+      await db
+        .prepare('SELECT COUNT(*) as count FROM transactions WHERE category_id = ? AND user_id = ?')
+        .get(category.id, req.user.id)
+    ).count
     if (txCount > 0) {
       return res.status(400).json({
         success: false,
@@ -168,7 +170,7 @@ router.delete('/:id', (req, res, next) => {
     }
 
     // Bước 3: Thực hiện xóa bản ghi khỏi bảng `categories` và trả thông báo thành công
-    db.prepare('DELETE FROM categories WHERE id = ? AND user_id = ?').run(category.id, req.user.id)
+    await db.prepare('DELETE FROM categories WHERE id = ? AND user_id = ?').run(category.id, req.user.id)
     res.json({ success: true, message: 'Đã xóa danh mục thành công' })
   } catch (err) {
     next(err)

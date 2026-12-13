@@ -229,11 +229,12 @@ async function runQA() {
     const ids = [userAId, userBId].filter(Boolean)
     if (ids.length > 0) {
       for (const uid of ids) {
-        db.prepare('DELETE FROM transactions WHERE user_id = ?').run(uid)
-        db.prepare('DELETE FROM users WHERE id = ?').run(uid)
+        await db.prepare('DELETE FROM transactions WHERE user_id = ?').run(uid)
+        await db.prepare('DELETE FROM users WHERE id = ?').run(uid)
       }
       console.log('Đã dọn dẹp dữ liệu test QA khỏi database.')
     }
+    db.close()
   }
 }
 

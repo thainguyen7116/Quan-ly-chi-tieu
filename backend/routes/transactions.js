@@ -61,7 +61,7 @@ const transactionSchema = z.object({
 const getBalanceDelta = (type, amount) => (type === 'income' ? amount : -amount)
 
 // Kiểm tra cảnh báo vượt ngân sách danh mục & vượt tổng thu nhập tháng ngay sau khi ghi/sửa khoản chi
-function checkSpendingAlerts(userId, categoryId, type, transactionDate) {
+async function checkSpendingAlerts(userId, categoryId, type, transactionDate) {
   // Bước 1: Chỉ phát sinh cảnh báo với khoản Chi (`expense`) có ngày hợp lệ; khoản Thu bỏ qua ngay
   if (type !== 'expense' || !transactionDate) {
     return { budgetAlert: null, incomeAlert: null }
@@ -76,7 +76,7 @@ function checkSpendingAlerts(userId, categoryId, type, transactionDate) {
   // Bước 2: Kiểm tra cảnh báo ngân sách của riêng danh mục vừa chi
   let budgetAlert = null
   // Truy vấn bảng `budgets` JOIN `categories` để lấy hạn mức (`amount_limit`) và tên danh mục trong tháng/năm tương ứng
-  const budget = db
+  const budget = await db
     .prepare(
       `SELECT b.amount_limit, c.name AS category_name
        FROM budgets b
@@ -88,7 +88,7 @@ function checkSpendingAlerts(userId, categoryId, type, transactionDate) {
   // Chỉ tính cảnh báo ngân sách nếu người dùng đã thiết lập hạn mức cho danh mục này trong tháng
   if (budget) {
     // Cộng tổng tiền thực tế đã chi (`type = 'expense'`) của danh mục trong tháng `ym` (COALESCE đảm bảo trả 0 khi chưa có dòng nào)
-    const { spent } = db
+    const { spent } = await db
       .prepare(
         `SELECT COALESCE(SUM(amount), 0) AS spent
          FROM transactions
@@ -126,7 +126,7 @@ function checkSpendingAlerts(userId, categoryId, type, transactionDate) {
   // Bước 3: Kiểm tra cảnh báo tổng chi toàn tháng vượt tổng thu nhập toàn tháng
   let incomeAlert = null
   // Tính tổng Thu và tổng Chi trong tháng `ym` bằng SUM có điều kiện; giao dịch `transfer` tự động bị loại vì không khớp 2 nhánh CASE
-  const monthly = db
+  const monthly = await db
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS totalIncome,
@@ -154,7 +154,7 @@ function checkSpendingAlerts(userId, categoryId, type, transactionDate) {
 // ============================================================
 
 // GET /api/transactions - Lọc nâng cao + Tìm kiếm + Phân trang
-router.get('/', (req, res, next) => {
+router.get('/', async (req, res, next) => {
   try {
     // Bước 1: Đọc toàn bộ tham số lọc, tìm kiếm và phân trang từ query string
     const {
@@ -217,7 +217,7 @@ router.get('/', (req, res, next) => {
 
     // Bước 4: Tính tổng số dòng thỏa bộ lọc & tổng Thu/Chi trên toàn bộ tập lọc (không tính `transfer` vào Thu/Chi)
     // Phải LEFT JOIN `categories` vì `whereSQL` có thể lọc theo tên danh mục (`c.name`)
-    const summaryRow = db
+    const summaryRow = await db
       .prepare(
         `SELECT
            COUNT(*) AS total,
@@ -240,7 +240,7 @@ router.get('/', (req, res, next) => {
     // - LEFT JOIN `wallets w2` lấy tên ví đích (chỉ có giá trị với giao dịch `transfer`)
     // - LEFT JOIN `categories c` lấy tên/icon/màu danh mục (có thể NULL với `transfer`)
     // - Sắp xếp theo ngày giao dịch mới nhất trước, cùng ngày thì giao dịch tạo sau (`id DESC`) lên trước
-    const transactions = db
+    const transactions = await db
       .prepare(
         `SELECT t.*,
                 w.name AS wallet_name, w.type AS wallet_type, w.color AS wallet_color,
@@ -279,13 +279,13 @@ router.get('/', (req, res, next) => {
 })
 
 // POST /api/transactions - Ghi nhận giao dịch Thu hoặc Chi mới
-router.post('/', validate(transactionSchema), (req, res, next) => {
+router.post('/', validate(transactionSchema), async (req, res, next) => {
   try {
     // Bước 1: Lấy dữ liệu đã qua kiểm tra của `transactionSchema`
     const { wallet_id, category_id, type, amount, note, transaction_date } = req.body
 
     // Bước 2: Xác minh ví tồn tại, thuộc user hiện tại và chưa bị lưu trữ (`is_archived = 0`)
-    const wallet = db
+    const wallet = await db
       .prepare('SELECT id FROM wallets WHERE id = ? AND user_id = ? AND is_archived = 0')
       .get(wallet_id, req.user.id)
     if (!wallet) {
@@ -294,7 +294,7 @@ router.post('/', validate(transactionSchema), (req, res, next) => {
 
     // Bước 3: Xác minh danh mục tồn tại (là danh mục mặc định hoặc danh mục cá nhân của user)
     // và kiểm tra loại danh mục (`category.type`) phải khớp với loại giao dịch (`income` đi với `income`, `expense` đi với `expense`)
-    const category = db
+    const category = await db
       .prepare('SELECT id, type FROM categories WHERE id = ? AND (is_default = 1 OR user_id = ?)')
       .get(category_id, req.user.id)
     if (!category) {
@@ -305,9 +305,9 @@ router.post('/', validate(transactionSchema), (req, res, next) => {
     }
 
     // Bước 4: Ghi giao dịch và cập nhật số dư ví trong cùng 1 transaction nguyên tử
-    const newTx = runTransaction(() => {
+    const newTx = await runTransaction(async () => {
       // 4a. Chèn bản ghi giao dịch mới vào bảng `transactions`
-      const result = db
+      const result = await db
         .prepare(
           `INSERT INTO transactions (user_id, wallet_id, category_id, type, amount, note, transaction_date)
            VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -316,18 +316,18 @@ router.post('/', validate(transactionSchema), (req, res, next) => {
 
       // 4b. Tính biến động số dư (+amount nếu Thu, -amount nếu Chi) rồi cộng trực tiếp vào `wallets.balance`
       const delta = getBalanceDelta(type, amount)
-      db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
+      await db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
         delta,
         wallet_id,
         req.user.id
       )
 
       // 4c. Đọc lại bản ghi giao dịch vừa chèn để trả về cho frontend
-      return db.prepare('SELECT * FROM transactions WHERE id = ?').get(Number(result.lastInsertRowid))
+      return await db.prepare('SELECT * FROM transactions WHERE id = ?').get(Number(result.lastInsertRowid))
     })
 
     // Bước 5: Chạy kiểm tra cảnh báo ngân sách & vượt thu nhập ngay sau khi ghi nhận khoản chi
-    const alerts = checkSpendingAlerts(req.user.id, category_id, type, transaction_date)
+    const alerts = await checkSpendingAlerts(req.user.id, category_id, type, transaction_date)
     res.status(201).json({ success: true, data: newTx, alerts })
   } catch (err) {
     next(err)
@@ -335,10 +335,10 @@ router.post('/', validate(transactionSchema), (req, res, next) => {
 })
 
 // PUT /api/transactions/:id - Chỉnh sửa giao dịch Thu / Chi đã có
-router.put('/:id', validate(transactionSchema), (req, res, next) => {
+router.put('/:id', validate(transactionSchema), async (req, res, next) => {
   try {
     // Bước 1: Tìm giao dịch cũ trong DB theo `id` và `user_id` để có số tiền/ví/loại cũ phục vụ hoàn tác
-    const oldTx = db
+    const oldTx = await db
       .prepare('SELECT * FROM transactions WHERE id = ? AND user_id = ?')
       .get(req.params.id, req.user.id)
 
@@ -353,14 +353,14 @@ router.put('/:id', validate(transactionSchema), (req, res, next) => {
     // Bước 2: Lấy dữ liệu mới và kiểm tra tính hợp lệ của ví mới & danh mục mới
     const { wallet_id, category_id, type, amount, note, transaction_date } = req.body
 
-    const wallet = db
+    const wallet = await db
       .prepare('SELECT id FROM wallets WHERE id = ? AND user_id = ? AND is_archived = 0')
       .get(wallet_id, req.user.id)
     if (!wallet) {
       return res.status(404).json({ success: false, message: 'Ví không tồn tại' })
     }
 
-    const category = db
+    const category = await db
       .prepare('SELECT id, type FROM categories WHERE id = ? AND (is_default = 1 OR user_id = ?)')
       .get(category_id, req.user.id)
     if (!category) {
@@ -373,17 +373,17 @@ router.put('/:id', validate(transactionSchema), (req, res, next) => {
     // Bước 3: Cập nhật giao dịch theo quy trình kế toán 3 bước trong cùng 1 transaction:
     // Hoàn tác số dư ví cũ -> cập nhật dòng giao dịch -> áp số dư mới vào ví mới
     // Cách làm này xử lý đúng mọi kịch bản: đổi số tiền, đổi từ Thu sang Chi (hoặc ngược lại), hay đổi sang ví khác
-    const updatedTx = runTransaction(() => {
+    const updatedTx = await runTransaction(async () => {
       // 3a. Hoàn tác (revert) biến động cũ về ví cũ: nếu cũ là Chi (-100k) thì cộng lại +100k; nếu cũ là Thu (+100k) thì trừ đi -100k
       const revertDelta = -getBalanceDelta(oldTx.type, oldTx.amount)
-      db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
+      await db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
         revertDelta,
         oldTx.wallet_id,
         req.user.id
       )
 
       // 3b. Ghi đè thông tin mới vào bản ghi trong bảng `transactions`
-      db.prepare(
+      await db.prepare(
         `UPDATE transactions
          SET wallet_id = ?, category_id = ?, type = ?, amount = ?, note = ?, transaction_date = ?
          WHERE id = ? AND user_id = ?`
@@ -391,18 +391,18 @@ router.put('/:id', validate(transactionSchema), (req, res, next) => {
 
       // 3c. Áp biến động số dư mới vào ví mới (kể cả khi ví mới trùng ví cũ thì kết quả cộng trừ vẫn khớp tuyệt đối)
       const applyDelta = getBalanceDelta(type, amount)
-      db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
+      await db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
         applyDelta,
         wallet_id,
         req.user.id
       )
 
       // 3d. Đọc lại bản ghi sau khi cập nhật
-      return db.prepare('SELECT * FROM transactions WHERE id = ?').get(oldTx.id)
+      return await db.prepare('SELECT * FROM transactions WHERE id = ?').get(oldTx.id)
     })
 
     // Bước 4: Đánh giá lại cảnh báo ngân sách & thu nhập sau khi số tiền/danh mục/ngày thay đổi
-    const alerts = checkSpendingAlerts(req.user.id, category_id, type, transaction_date)
+    const alerts = await checkSpendingAlerts(req.user.id, category_id, type, transaction_date)
     res.json({ success: true, data: updatedTx, alerts })
   } catch (err) {
     next(err)
@@ -410,10 +410,10 @@ router.put('/:id', validate(transactionSchema), (req, res, next) => {
 })
 
 // DELETE /api/transactions/:id - Xóa giao dịch và tự động hoàn lại số dư ví
-router.delete('/:id', (req, res, next) => {
+router.delete('/:id', async (req, res, next) => {
   try {
     // Bước 1: Tìm bản ghi giao dịch cần xóa thuộc quyền sở hữu của user hiện tại
-    const oldTx = db
+    const oldTx = await db
       .prepare('SELECT * FROM transactions WHERE id = ? AND user_id = ?')
       .get(req.params.id, req.user.id)
 
@@ -432,38 +432,38 @@ router.delete('/:id', (req, res, next) => {
       }
 
       // Chạy trong 1 transaction: cộng trả tiền về ví nguồn, trừ lại tiền ở ví đích rồi xóa dòng lịch sử
-      runTransaction(() => {
+      await runTransaction(async () => {
         // Cộng trả `oldTx.amount` cho ví nguồn (`oldTx.wallet_id`)
-        db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
+        await db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
           oldTx.amount,
           oldTx.wallet_id,
           req.user.id
         )
         // Trừ lại `oldTx.amount` ở ví đích (`oldTx.to_wallet_id`)
-        db.prepare('UPDATE wallets SET balance = balance - ? WHERE id = ? AND user_id = ?').run(
+        await db.prepare('UPDATE wallets SET balance = balance - ? WHERE id = ? AND user_id = ?').run(
           oldTx.amount,
           oldTx.to_wallet_id,
           req.user.id
         )
         // Xóa bản ghi giao dịch chuyển ví khỏi bảng `transactions`
-        db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(oldTx.id, req.user.id)
+        await db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(oldTx.id, req.user.id)
       })
 
       return res.json({ success: true, message: 'Đã xóa giao dịch chuyển ví và hoàn lại số dư cả 2 ví' })
     }
 
     // Bước 3: Nhánh cho giao dịch Thu / Chi thông thường - hoàn tác số dư ví và xóa bản ghi trong 1 transaction
-    runTransaction(() => {
+    await runTransaction(async () => {
       // Đảo dấu biến động ban đầu: xóa khoản Chi thì cộng lại tiền vào ví; xóa khoản Thu thì trừ lại tiền khỏi ví
       const revertDelta = -getBalanceDelta(oldTx.type, oldTx.amount)
-      db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
+      await db.prepare('UPDATE wallets SET balance = balance + ? WHERE id = ? AND user_id = ?').run(
         revertDelta,
         oldTx.wallet_id,
         req.user.id
       )
 
       // Xóa bản ghi khỏi bảng `transactions`
-      db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(oldTx.id, req.user.id)
+      await db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(oldTx.id, req.user.id)
     })
 
     // Bước 4: Trả thông báo xóa thành công

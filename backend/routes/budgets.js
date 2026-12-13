@@ -73,13 +73,13 @@ function getRemainingDays(month, year) {
 }
 
 // Helper tổng hợp bối cảnh tài chính tháng gồm: tổng thu nhập tháng, tổng chi tháng, tổng số dư ví & tổng hạn mức kế hoạch
-function getMonthlyFinancialContext(userId, month, year) {
+async function getMonthlyFinancialContext(userId, month, year) {
   // Chuẩn hóa chuỗi `YYYY-MM` để so khớp với `strftime('%Y-%m', transaction_date)` của SQLite
   const ym = `${year}-${String(month).padStart(2, '0')}`
 
   // Truy vấn 1: Đọc bảng `transactions` lấy tổng Thu (`income`) và tổng Chi (`expense`) trong tháng `ym`
   // Các giao dịch chuyển ví (`transfer`) không khớp nhánh CASE nào nên tự động bị loại trừ
-  const txRow = db
+  const txRow = await db
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS monthlyIncome,
@@ -90,12 +90,12 @@ function getMonthlyFinancialContext(userId, month, year) {
     .get(userId, ym)
 
   // Truy vấn 2: Cộng tổng số dư các ví đang hoạt động (`is_archived = 0`) làm mốc đối chiếu dự phòng khi tháng chưa có thu nhập
-  const walletRow = db
+  const walletRow = await db
     .prepare('SELECT COALESCE(SUM(balance), 0) AS totalBalance FROM wallets WHERE user_id = ? AND is_archived = 0')
     .get(userId)
 
   // Truy vấn 3: Cộng tổng tất cả hạn mức ngân sách đã đặt trong tháng/năm này
-  const budgetRow = db
+  const budgetRow = await db
     .prepare('SELECT COALESCE(SUM(amount_limit), 0) AS totalLimit FROM budgets WHERE user_id = ? AND month = ? AND year = ?')
     .get(userId, month, year)
 
@@ -141,7 +141,7 @@ function buildPlanWarning(ctx) {
 // ============================================================
 
 // GET /api/budgets?month=&year= - Lấy danh sách ngân sách tháng kèm tiến độ chi tiêu và phân tích kế hoạch
-router.get('/', (req, res, next) => {
+router.get('/', async (req, res, next) => {
   try {
     // Bước 1: Đọc tháng/năm từ query string; nếu không truyền thì mặc định lấy tháng/năm hiện tại
     const now = new Date()
@@ -151,7 +151,7 @@ router.get('/', (req, res, next) => {
     const remainingDays = getRemainingDays(month, year)
 
     // Bước 2: Lấy bối cảnh tài chính tháng (tổng thu, tổng chi toàn tháng, tổng số dư ví) để đối chiếu độ khả thi của kế hoạch
-    const finCtx = getMonthlyFinancialContext(req.user.id, month, year)
+    const finCtx = await getMonthlyFinancialContext(req.user.id, month, year)
     const { monthlyIncome, totalMonthlyExpense, totalBalance } = finCtx
 
     // Bước 3: Truy vấn danh sách ngân sách tháng từ bảng `budgets`:
@@ -159,7 +159,7 @@ router.get('/', (req, res, next) => {
     // - LEFT JOIN `transactions` lọc đúng danh mục, user, `type = 'expense'` và tháng `ym` để tính tổng tiền đã chi (`spent`)
     //   (đặt điều kiện lọc `transactions` trong ON thay vì WHERE để danh mục chưa chi đồng nào vẫn giữ lại với `spent = 0`)
     // - GROUP BY `b.id` và sắp xếp theo tỷ lệ đã chi (`spent / amount_limit`) giảm dần để các mục sát/vượt hạn mức nổi lên đầu
-    const rows = db
+    const rows = await db
       .prepare(
         `SELECT
            b.id,
@@ -269,13 +269,13 @@ router.get('/', (req, res, next) => {
 })
 
 // POST /api/budgets - Tạo hạn mức ngân sách cho 1 danh mục chi tiêu
-router.post('/', validate(createBudgetSchema), (req, res, next) => {
+router.post('/', validate(createBudgetSchema), async (req, res, next) => {
   try {
     // Bước 1: Lấy dữ liệu đã được `createBudgetSchema` xác thực và ép kiểu
     const { category_id, month, year, amount_limit } = req.body
 
     // Bước 2: Kiểm tra danh mục có tồn tại, phải thuộc loại Chi tiêu (`type = 'expense'`) và thuộc quyền sử dụng của user (mặc định hoặc cá nhân)
-    const category = db
+    const category = await db
       .prepare("SELECT id FROM categories WHERE id = ? AND type = 'expense' AND (is_default = 1 OR user_id = ?)")
       .get(category_id, req.user.id)
 
@@ -284,7 +284,7 @@ router.post('/', validate(createBudgetSchema), (req, res, next) => {
     }
 
     // Bước 3: Chặn đặt trùng ngân sách cho cùng 1 danh mục trong cùng tháng/năm
-    const existing = db
+    const existing = await db
       .prepare('SELECT id FROM budgets WHERE user_id = ? AND category_id = ? AND month = ? AND year = ?')
       .get(req.user.id, category_id, month, year)
 
@@ -296,15 +296,15 @@ router.post('/', validate(createBudgetSchema), (req, res, next) => {
     }
 
     // Bước 4: Thêm bản ghi ngân sách mới vào bảng `budgets`
-    const result = db
+    const result = await db
       .prepare(
         'INSERT INTO budgets (user_id, category_id, month, year, amount_limit) VALUES (?, ?, ?, ?, ?)'
       )
       .run(req.user.id, category_id, month, year, amount_limit)
 
     // Bước 5: Đọc lại bản ghi vừa tạo và tính cảnh báo kế hoạch tổng tháng (`warning`) nếu tổng hạn mức vượt thu nhập hoặc số dư ví
-    const budget = db.prepare('SELECT * FROM budgets WHERE id = ?').get(Number(result.lastInsertRowid))
-    const warning = buildPlanWarning(getMonthlyFinancialContext(req.user.id, month, year))
+    const budget = await db.prepare('SELECT * FROM budgets WHERE id = ?').get(Number(result.lastInsertRowid))
+    const warning = buildPlanWarning(await getMonthlyFinancialContext(req.user.id, month, year))
 
     res.status(201).json({ success: true, data: budget, warning })
   } catch (err) {
@@ -313,10 +313,10 @@ router.post('/', validate(createBudgetSchema), (req, res, next) => {
 })
 
 // PUT /api/budgets/:id - Sửa hạn mức ngân sách đã đặt
-router.put('/:id', validate(updateBudgetSchema), (req, res, next) => {
+router.put('/:id', validate(updateBudgetSchema), async (req, res, next) => {
   try {
     // Bước 1: Tìm bản ghi ngân sách theo `id` và `user_id` (lấy đầy đủ cột để biết `month`/`year` phục vụ tính lại cảnh báo)
-    const budget = db
+    const budget = await db
       .prepare('SELECT * FROM budgets WHERE id = ? AND user_id = ?')
       .get(req.params.id, req.user.id)
 
@@ -325,15 +325,15 @@ router.put('/:id', validate(updateBudgetSchema), (req, res, next) => {
     }
 
     // Bước 2: Cập nhật cột `amount_limit` mới trong bảng `budgets`
-    db.prepare('UPDATE budgets SET amount_limit = ? WHERE id = ? AND user_id = ?').run(
+    await db.prepare('UPDATE budgets SET amount_limit = ? WHERE id = ? AND user_id = ?').run(
       req.body.amount_limit,
       budget.id,
       req.user.id
     )
 
     // Bước 3: Đọc lại bản ghi sau khi cập nhật và kiểm tra lại cảnh báo kế hoạch tổng của tháng đó
-    const updated = db.prepare('SELECT * FROM budgets WHERE id = ?').get(budget.id)
-    const warning = buildPlanWarning(getMonthlyFinancialContext(req.user.id, budget.month, budget.year))
+    const updated = await db.prepare('SELECT * FROM budgets WHERE id = ?').get(budget.id)
+    const warning = buildPlanWarning(await getMonthlyFinancialContext(req.user.id, budget.month, budget.year))
 
     res.json({ success: true, data: updated, warning })
   } catch (err) {
@@ -342,10 +342,10 @@ router.put('/:id', validate(updateBudgetSchema), (req, res, next) => {
 })
 
 // DELETE /api/budgets/:id - Xóa ngân sách của 1 danh mục trong tháng
-router.delete('/:id', (req, res, next) => {
+router.delete('/:id', async (req, res, next) => {
   try {
     // Bước 1: Xác minh ngân sách tồn tại và thuộc quyền sở hữu của user hiện tại
-    const budget = db
+    const budget = await db
       .prepare('SELECT id FROM budgets WHERE id = ? AND user_id = ?')
       .get(req.params.id, req.user.id)
 
@@ -354,7 +354,7 @@ router.delete('/:id', (req, res, next) => {
     }
 
     // Bước 2: Xóa bản ghi khỏi bảng `budgets` (không ảnh hưởng tới các giao dịch đã ghi nhận) và trả thông báo thành công
-    db.prepare('DELETE FROM budgets WHERE id = ? AND user_id = ?').run(budget.id, req.user.id)
+    await db.prepare('DELETE FROM budgets WHERE id = ? AND user_id = ?').run(budget.id, req.user.id)
     res.json({ success: true, message: 'Đã xóa ngân sách thành công' })
   } catch (err) {
     next(err)

@@ -26,7 +26,7 @@ router.use(authMiddleware)
 // ============================================================
 
 // GET /api/dashboard/summary?month=&year= - Trả trọn bộ dữ liệu cho trang Tổng quan trong 1 lần gọi API
-router.get('/summary', (req, res, next) => {
+router.get('/summary', async (req, res, next) => {
   try {
     // Bước 1: Xác định tháng/năm cần xem báo cáo (mặc định lấy tháng/năm hiện tại nếu query không truyền)
     const now = new Date()
@@ -37,13 +37,13 @@ router.get('/summary', (req, res, next) => {
 
     // Bước 2: KPI 1 - Tính tổng số dư hiện tại của toàn bộ các ví đang hoạt động (`is_archived = 0`)
     // `COALESCE(..., 0)` đảm bảo trả về 0 nếu user chưa có ví nào
-    const { totalBalance } = db
+    const { totalBalance } = await db
       .prepare('SELECT COALESCE(SUM(balance), 0) AS totalBalance FROM wallets WHERE user_id = ? AND is_archived = 0')
       .get(req.user.id)
 
     // Bước 3: KPI 2 - Tính tổng Thu (`income`) và tổng Chi (`expense`) trong tháng `ym`
     // Các giao dịch chuyển ví nội bộ (`type = 'transfer'`) không khớp 2 nhánh CASE nên tự động bị loại trừ, không làm lệch báo cáo Thu/Chi
-    const { totalIncome, totalExpense } = db
+    const { totalIncome, totalExpense } = await db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS totalIncome,
@@ -56,7 +56,7 @@ router.get('/summary', (req, res, next) => {
     // Bước 4: Thống kê cơ cấu chi tiêu theo từng danh mục trong tháng để vẽ biểu đồ tròn (PieChart)
     // - Chỉ lấy khoản Chi (`t.type = 'expense'`), LEFT JOIN `categories` phòng trường hợp danh mục bị thiếu (fallback 'Khác')
     // - GROUP BY `t.category_id` để cộng dồn `SUM(t.amount)` cho từng danh mục và sắp giảm dần theo số tiền chi (`value DESC`)
-    const rawCategories = db
+    const rawCategories = await db
       .prepare(
         `SELECT
            t.category_id,
@@ -82,7 +82,7 @@ router.get('/summary', (req, res, next) => {
     // Bước 5: Lấy 5 giao dịch gần nhất trong tháng `ym` (gồm cả Thu, Chi và Chuyển ví) để hiển thị widget "Giao dịch gần đây"
     // - JOIN `wallets` lấy tên ví; LEFT JOIN `categories` vì giao dịch `transfer` không gắn danh mục
     // - Sắp xếp ngày mới nhất trước, cùng ngày thì bản ghi tạo sau (`t.id DESC`) lên trước, giới hạn 5 dòng
-    const recentTransactions = db
+    const recentTransactions = await db
       .prepare(
         `SELECT t.*,
                 w.name AS wallet_name,
@@ -99,7 +99,7 @@ router.get('/summary', (req, res, next) => {
     // Bước 6: Lấy Top 3 ngân sách có tỷ lệ sử dụng cao nhất trong tháng (cần chú ý nhất)
     // - LEFT JOIN `transactions` lọc khoản chi cùng danh mục & tháng ngay trong mệnh đề ON để không làm mất ngân sách chưa chi (`spent = 0`)
     // - Ép `CAST(... AS REAL)` trước khi chia cho `b.amount_limit` để SQLite thực hiện phép chia số thực thay vì chia nguyên
-    const rawBudgets = db
+    const rawBudgets = await db
       .prepare(
         `SELECT
            b.id,
@@ -123,7 +123,7 @@ router.get('/summary', (req, res, next) => {
       .all(ym, req.user.id, month, year)
 
     // Tính tổng hạn mức toàn bộ ngân sách tháng để xác định kế hoạch tổng có vượt thu nhập hoặc số dư ví không
-    const { totalBudgetLimit } = db
+    const { totalBudgetLimit } = await db
       .prepare('SELECT COALESCE(SUM(amount_limit), 0) AS totalBudgetLimit FROM budgets WHERE user_id = ? AND month = ? AND year = ?')
       .get(req.user.id, month, year)
 
@@ -170,7 +170,7 @@ router.get('/summary', (req, res, next) => {
 // ============================================================
 
 // GET /api/dashboard/trends?months=6 - Lấy dữ liệu biểu đồ cột so sánh Thu / Chi theo từng tháng
-router.get('/trends', (req, res, next) => {
+router.get('/trends', async (req, res, next) => {
   try {
     // Bước 1: Chuẩn hóa số tháng cần thống kê (mặc định 6 tháng, giới hạn trong khoảng 1..12 tháng)
     const monthsCount = Math.min(12, Math.max(1, parseInt(req.query.months, 10) || 6))
@@ -193,7 +193,7 @@ router.get('/trends', (req, res, next) => {
     // Bước 3: Truy vấn SQL gom nhóm tổng Thu & tổng Chi theo từng tháng tính từ tháng đầu tiên (`startYm`) trở về sau
     // Giao dịch `transfer` không khớp 2 nhánh CASE nên tự động không cộng vào `income` hay `expense`
     const startYm = monthKeys[0].ym
-    const rows = db
+    const rows = await db
       .prepare(
         `SELECT
            strftime('%Y-%m', transaction_date) AS ym,

@@ -24,8 +24,8 @@ if (!process.env.JWT_SECRET) {
   process.exit(1)
 }
 
-// Khởi tạo SQLite database, tạo bảng, chạy migration và seed dữ liệu mặc định trước khi mở cổng HTTP
-require('./db')
+// Nạp hàm khởi tạo database (hỗ trợ cả SQLite cục bộ lẫn Turso Cloud)
+const { initDb } = require('./db')
 
 // === 2. Nạp các nhóm router API và middleware xử lý lỗi ===
 const authRoutes = require('./routes/auth')
@@ -122,7 +122,14 @@ app.use('/api/admin', adminRoutes)
 // Luôn đặt sau cùng để hứng mọi lỗi truyền qua next(err) từ toàn bộ middleware và routes phía trên
 app.use(errorHandler)
 
-// Mở cổng lắng nghe HTTP request từ client
-app.listen(PORT, () => {
-  console.log(`Server chạy tại cổng ${PORT}`)
-})
+// Khởi tạo database xong mới mở cổng lắng nghe HTTP request từ client
+initDb()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Server chạy tại cổng ${PORT}`)
+    })
+  })
+  .catch((err) => {
+    console.error('LỖI KHỞI TẠO DATABASE:', err)
+    process.exit(1)
+  })

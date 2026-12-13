@@ -206,8 +206,8 @@ function serializeUser(row) {
 }
 
 // Truy vấn thông tin an toàn của user theo ID từ bảng users và chuẩn hóa qua serializeUser
-function getSafeUserById(userId) {
-  const row = db
+async function getSafeUserById(userId) {
+  const row = await db
     .prepare(
       `SELECT id, full_name, email, currency, cycle_start_day, hide_balance, avatar, theme, role, status, last_login_at, created_at
        FROM users WHERE id = ?`
@@ -246,7 +246,7 @@ router.post('/register/send-otp', validate(registerStartSchema), async (req, res
     const { full_name: fullName, email } = req.body
 
     // Bước 1: Kiểm tra email đã tồn tại trong bảng users hay chưa (so sánh không phân biệt hoa thường)
-    const existingUser = db
+    const existingUser = await db
       .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
       .get(email)
     if (existingUser) {
@@ -262,19 +262,21 @@ router.post('/register/send-otp', validate(registerStartSchema), async (req, res
     const expiresAt = Date.now() + 5 * 60 * 1000
 
     // Bước 4: Xóa bản ghi OTP cũ (nếu có) và chèn bản ghi mới vào registration_otps trong 1 transaction (tránh lỗi trùng UNIQUE email)
-    runTransaction(() => {
-      db.prepare('DELETE FROM registration_otps WHERE LOWER(email) = LOWER(?)').run(email)
-      db.prepare(
-        `INSERT INTO registration_otps (email, full_name, password_hash, otp_hash, attempts, expires_at)
-         VALUES (?, ?, '', ?, 0, ?)`
-      ).run(email, fullName, otpHash, expiresAt)
+    await runTransaction(async () => {
+      await db.prepare('DELETE FROM registration_otps WHERE LOWER(email) = LOWER(?)').run(email)
+      await db
+        .prepare(
+          `INSERT INTO registration_otps (email, full_name, password_hash, otp_hash, attempts, expires_at)
+           VALUES (?, ?, '', ?, 0, ?)`
+        )
+        .run(email, fullName, otpHash, expiresAt)
     })
 
     // Bước 5: Gửi email chứa mã OTP; nếu gửi thất bại thì xóa bản ghi tạm vừa lưu để tránh rác DB
     try {
       await sendRegistrationOtpEmail({ to: email, fullName, otp })
     } catch (mailErr) {
-      db.prepare('DELETE FROM registration_otps WHERE LOWER(email) = LOWER(?)').run(email)
+      await db.prepare('DELETE FROM registration_otps WHERE LOWER(email) = LOWER(?)').run(email)
       throw mailErr
     }
 
@@ -289,12 +291,12 @@ router.post('/register/send-otp', validate(registerStartSchema), async (req, res
 })
 
 // 1b. Đăng ký bước 2 (POST /api/auth/register/verify-otp): đối chiếu OTP 6 số -> cấp register_token (hạn 10 phút)
-router.post('/register/verify-otp', validate(verifyOtpSchema), (req, res, next) => {
+router.post('/register/verify-otp', validate(verifyOtpSchema), async (req, res, next) => {
   try {
     const { email, otp } = req.body
 
     // Bước 1: Tìm yêu cầu đăng ký đang chờ xác thực theo email trong bảng registration_otps
-    const pending = db
+    const pending = await db
       .prepare('SELECT * FROM registration_otps WHERE LOWER(email) = LOWER(?)')
       .get(email)
 
@@ -316,7 +318,7 @@ router.post('/register/verify-otp', validate(verifyOtpSchema), (req, res, next) 
 
     // Bước 4: So sánh mã băm SHA-256 của OTP nhập vào với otp_hash trong DB; sai thì tăng attempts thêm 1
     if (hashOtp(otp) !== pending.otp_hash) {
-      db.prepare('UPDATE registration_otps SET attempts = attempts + 1 WHERE id = ?').run(pending.id)
+      await db.prepare('UPDATE registration_otps SET attempts = attempts + 1 WHERE id = ?').run(pending.id)
       return res.status(400).json({
         success: false,
         message: 'Mã xác thực không chính xác',
@@ -342,7 +344,7 @@ router.post('/register/verify-otp', validate(verifyOtpSchema), (req, res, next) 
 })
 
 // 1c. Đăng ký bước 3 (POST /api/auth/register/complete): nhận mật khẩu -> tạo user + 2 ví mặc định + cấp JWT đăng nhập
-router.post('/register/complete', validate(registerCompleteSchema), (req, res, next) => {
+router.post('/register/complete', validate(registerCompleteSchema), async (req, res, next) => {
   try {
     const { register_token: registerToken, password } = req.body
 
@@ -366,7 +368,7 @@ router.post('/register/complete', validate(registerCompleteSchema), (req, res, n
     }
 
     // Bước 3: Đối chiếu bản ghi OTP tương ứng trong DB (đảm bảo mỗi register_token chỉ dùng hoàn tất đăng ký 1 lần)
-    const pending = db
+    const pending = await db
       .prepare('SELECT * FROM registration_otps WHERE id = ? AND LOWER(email) = LOWER(?)')
       .get(payload.otpId, payload.email)
 
@@ -381,13 +383,13 @@ router.post('/register/complete', validate(registerCompleteSchema), (req, res, n
     const passwordHash = bcrypt.hashSync(password, 10)
 
     // Bước 5: Chạy transaction tạo user + tạo 2 ví khởi tạo + xóa OTP tạm để đảm bảo đồng bộ dữ liệu tuyệt đối
-    const userId = runTransaction(() => {
+    const userId = await runTransaction(async () => {
       // Tài khoản đầu tiên của hệ thống hoặc email có trong ADMIN_EMAILS sẽ tự động nhận quyền 'admin'
-      const existingUsersCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count
+      const existingUsersCount = (await db.prepare('SELECT COUNT(*) as count FROM users').get()).count
       const assignedRole = existingUsersCount === 0 || isEnvAdminEmail(pending.email) ? 'admin' : 'user'
 
       // Chèn bản ghi tài khoản mới vào bảng users (mặc định hide_balance = 1, status = 'active')
-      const userRes = db
+      const userRes = await db
         .prepare(
           `INSERT INTO users (full_name, email, password_hash, hide_balance, role, status, last_login_at)
            VALUES (?, ?, ?, 1, ?, 'active', CURRENT_TIMESTAMP)`
@@ -400,11 +402,11 @@ router.post('/register/complete', validate(registerCompleteSchema), (req, res, n
       const insertWallet = db.prepare(
         'INSERT INTO wallets (user_id, name, type, balance, icon, color) VALUES (?, ?, ?, 0, ?, ?)'
       )
-      insertWallet.run(newUserId, 'Tiền mặt', 'cash', 'banknote', '#2D7A63')
-      insertWallet.run(newUserId, 'Ngân hàng', 'bank', 'landmark', '#2563EB')
+      await insertWallet.run(newUserId, 'Tiền mặt', 'cash', 'banknote', '#2D7A63')
+      await insertWallet.run(newUserId, 'Ngân hàng', 'bank', 'landmark', '#2563EB')
 
       // Xóa bản ghi OTP đăng ký sau khi đã tạo tài khoản thành công để vô hiệu hóa register_token
-      db.prepare('DELETE FROM registration_otps WHERE id = ?').run(pending.id)
+      await db.prepare('DELETE FROM registration_otps WHERE id = ?').run(pending.id)
 
       return newUserId
     })
@@ -415,7 +417,7 @@ router.post('/register/complete', validate(registerCompleteSchema), (req, res, n
     res.status(201).json({
       success: true,
       token,
-      user: getSafeUserById(userId),
+      user: await getSafeUserById(userId),
     })
   } catch (err) {
     // Bắt lỗi vi phạm ràng buộc UNIQUE email (mã lỗi SQLite 2067) trong trường hợp có request đăng ký đồng thời
@@ -427,19 +429,19 @@ router.post('/register/complete', validate(registerCompleteSchema), (req, res, n
 })
 
 // 1. Đăng ký tài khoản trực tiếp 1 bước (POST /api/auth/register) + tạo 2 ví mặc định trong 1 transaction
-router.post('/register', validate(registerSchema), (req, res, next) => {
+router.post('/register', validate(registerSchema), async (req, res, next) => {
   const { full_name: fullName, email, password } = req.body
   // Bước 1: Băm mật khẩu người dùng bằng bcrypt với 10 vòng salt
   const passwordHash = bcrypt.hashSync(password, 10)
 
   try {
     // Bước 2: Dùng transaction để chèn user vào bảng users và tạo 2 ví mặc định trong bảng wallets cùng lúc
-    const userId = runTransaction(() => {
+    const userId = await runTransaction(async () => {
       // Cấp quyền Admin nếu đây là người dùng đầu tiên hoặc email nằm trong biến môi trường ADMIN_EMAILS
-      const existingUsersCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count
+      const existingUsersCount = (await db.prepare('SELECT COUNT(*) as count FROM users').get()).count
       const assignedRole = existingUsersCount === 0 || isEnvAdminEmail(email) ? 'admin' : 'user'
 
-      const userRes = db
+      const userRes = await db
         .prepare(
           `INSERT INTO users (full_name, email, password_hash, hide_balance, role, status, last_login_at)
            VALUES (?, ?, ?, 1, ?, 'active', CURRENT_TIMESTAMP)`
@@ -452,8 +454,8 @@ router.post('/register', validate(registerSchema), (req, res, next) => {
       const insertWallet = db.prepare(
         'INSERT INTO wallets (user_id, name, type, balance, icon, color) VALUES (?, ?, ?, 0, ?, ?)'
       )
-      insertWallet.run(newUserId, 'Tiền mặt', 'cash', 'banknote', '#2D7A63')
-      insertWallet.run(newUserId, 'Ngân hàng', 'bank', 'landmark', '#2563EB')
+      await insertWallet.run(newUserId, 'Tiền mặt', 'cash', 'banknote', '#2D7A63')
+      await insertWallet.run(newUserId, 'Ngân hàng', 'bank', 'landmark', '#2563EB')
 
       return newUserId
     })
@@ -464,7 +466,7 @@ router.post('/register', validate(registerSchema), (req, res, next) => {
     res.status(201).json({
       success: true,
       token,
-      user: getSafeUserById(userId),
+      user: await getSafeUserById(userId),
     })
   } catch (err) {
     // Bắt lỗi trùng email (SQLite CONSTRAINT_UNIQUE = 2067) để báo lỗi 400 thân thiện
@@ -476,34 +478,38 @@ router.post('/register', validate(registerSchema), (req, res, next) => {
 })
 
 // 2. Đăng nhập bằng Email & Mật khẩu (POST /api/auth/login)
-router.post('/login', validate(loginSchema), (req, res) => {
-  const { email, password } = req.body
+router.post('/login', validate(loginSchema), async (req, res, next) => {
+  try {
+    const { email, password } = req.body
 
-  // Bước 1: Tìm tài khoản trong bảng users theo email và đối chiếu mật khẩu bằng bcrypt.compareSync
-  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email)
-  if (!user || !bcrypt.compareSync(password, user.password_hash)) {
-    // Trả thông báo chung (không tiết lộ email có tồn tại hay không) nhằm chống dò tài khoản
-    return res.status(401).json({ success: false, message: 'Email hoặc mật khẩu không đúng' })
-  }
+    // Bước 1: Tìm tài khoản trong bảng users theo email và đối chiếu mật khẩu bằng bcrypt.compareSync
+    const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email)
+    if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+      // Trả thông báo chung (không tiết lộ email có tồn tại hay không) nhằm chống dò tài khoản
+      return res.status(401).json({ success: false, message: 'Email hoặc mật khẩu không đúng' })
+    }
 
-  // Bước 2: Từ chối đăng nhập bằng mã 403 nếu tài khoản đang ở trạng thái bị Admin khóa
-  if (user.status === 'locked') {
-    return res.status(403).json({
-      success: false,
-      message: 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.',
+    // Bước 2: Từ chối đăng nhập bằng mã 403 nếu tài khoản đang ở trạng thái bị Admin khóa
+    if (user.status === 'locked') {
+      return res.status(403).json({
+        success: false,
+        message: 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.',
+      })
+    }
+
+    // Bước 3: Ghi nhận thời điểm đăng nhập gần nhất (phục vụ thống kê hoạt động bên trang Admin)
+    await db.prepare('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?').run(user.id)
+
+    // Bước 4: Ký JWT mang theo token_version hiện tại và trả về { success, token, user }
+    const token = signAuthToken(user)
+    res.json({
+      success: true,
+      token,
+      user: await getSafeUserById(user.id),
     })
+  } catch (err) {
+    next(err)
   }
-
-  // Bước 3: Ghi nhận thời điểm đăng nhập gần nhất (phục vụ thống kê hoạt động bên trang Admin)
-  db.prepare('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?').run(user.id)
-
-  // Bước 4: Ký JWT mang theo token_version hiện tại và trả về { success, token, user }
-  const token = signAuthToken(user)
-  res.json({
-    success: true,
-    token,
-    user: getSafeUserById(user.id),
-  })
 })
 
 // === 5. Route API Quên mật khẩu (3 bước OTP) ===
@@ -513,7 +519,7 @@ router.post('/forgot-password', validate(forgotPasswordSchema), async (req, res,
     const { email } = req.body
 
     // Bước 1: Tìm tài khoản theo email trong bảng users; không có thì báo 404
-    const user = db
+    const user = await db
       .prepare('SELECT id, full_name, email FROM users WHERE LOWER(email) = LOWER(?)')
       .get(email)
     if (!user) {
@@ -529,12 +535,14 @@ router.post('/forgot-password', validate(forgotPasswordSchema), async (req, res,
     const expiresAt = Date.now() + 5 * 60 * 1000
 
     // Bước 3: Xóa mọi OTP quên mật khẩu cũ của user và lưu mã mới vào bảng password_reset_otps trong 1 transaction
-    runTransaction(() => {
-      db.prepare('DELETE FROM password_reset_otps WHERE user_id = ?').run(user.id)
-      db.prepare(
-        `INSERT INTO password_reset_otps (user_id, channel, target, otp_hash, attempts, expires_at)
-         VALUES (?, 'email', ?, ?, 0, ?)`
-      ).run(user.id, user.email, otpHash, expiresAt)
+    await runTransaction(async () => {
+      await db.prepare('DELETE FROM password_reset_otps WHERE user_id = ?').run(user.id)
+      await db
+        .prepare(
+          `INSERT INTO password_reset_otps (user_id, channel, target, otp_hash, attempts, expires_at)
+           VALUES (?, 'email', ?, ?, 0, ?)`
+        )
+        .run(user.id, user.email, otpHash, expiresAt)
     })
 
     // Bước 4: Gửi email chứa OTP; nếu gửi thất bại thì dọn ngay bản ghi OTP vừa chèn để tránh tồn đọng
@@ -545,7 +553,7 @@ router.post('/forgot-password', validate(forgotPasswordSchema), async (req, res,
         otp,
       })
     } catch (mailErr) {
-      db.prepare('DELETE FROM password_reset_otps WHERE user_id = ?').run(user.id)
+      await db.prepare('DELETE FROM password_reset_otps WHERE user_id = ?').run(user.id)
       throw mailErr
     }
 
@@ -560,11 +568,11 @@ router.post('/forgot-password', validate(forgotPasswordSchema), async (req, res,
 })
 
 // 3b. Quên mật khẩu bước 2 (POST /api/auth/verify-otp): xác thực OTP 6 số -> cấp reset_token (hạn 10 phút)
-router.post('/verify-otp', validate(verifyOtpSchema), (req, res, next) => {
+router.post('/verify-otp', validate(verifyOtpSchema), async (req, res, next) => {
   try {
     const { email, otp } = req.body
     // Bước 1: Tìm user tương ứng với email trong bảng users
-    const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email)
+    const user = await db.prepare('SELECT id FROM users WHERE email = ?').get(email)
 
     if (!user) {
       return res.status(400).json({
@@ -574,7 +582,7 @@ router.post('/verify-otp', validate(verifyOtpSchema), (req, res, next) => {
     }
 
     // Bước 2: Lấy bản ghi OTP mới nhất chưa được sử dụng (used_at IS NULL) của user từ bảng password_reset_otps
-    const record = db
+    const record = await db
       .prepare(
         `SELECT * FROM password_reset_otps
          WHERE user_id = ? AND used_at IS NULL
@@ -600,7 +608,7 @@ router.post('/verify-otp', validate(verifyOtpSchema), (req, res, next) => {
 
     // Bước 5: So sánh SHA-256 của mã nhập vào với otp_hash; sai thì tăng attempts thêm 1 và trả 400
     if (hashOtp(otp) !== record.otp_hash) {
-      db.prepare('UPDATE password_reset_otps SET attempts = attempts + 1 WHERE id = ?').run(record.id)
+      await db.prepare('UPDATE password_reset_otps SET attempts = attempts + 1 WHERE id = ?').run(record.id)
       return res.status(400).json({
         success: false,
         message: 'Mã OTP không chính xác',
@@ -626,7 +634,7 @@ router.post('/verify-otp', validate(verifyOtpSchema), (req, res, next) => {
 })
 
 // 4. Quên mật khẩu bước 3 (POST /api/auth/reset-password): đặt mật khẩu mới bằng reset_token hoặc trực tiếp email + otp
-router.post('/reset-password', validate(resetPasswordOtpSchema), (req, res, next) => {
+router.post('/reset-password', validate(resetPasswordOtpSchema), async (req, res, next) => {
   try {
     const { reset_token: resetToken, email, otp, new_password } = req.body
 
@@ -655,7 +663,7 @@ router.post('/reset-password', validate(resetPasswordOtpSchema), (req, res, next
       }
 
       // Xác nhận bản ghi OTP trong DB vẫn chưa từng được dùng (used_at IS NULL) để đảm bảo reset_token chỉ dùng 1 lần
-      const record = db
+      const record = await db
         .prepare(
           `SELECT id, user_id FROM password_reset_otps
            WHERE id = ? AND user_id = ? AND used_at IS NULL`
@@ -673,7 +681,7 @@ router.post('/reset-password', validate(resetPasswordOtpSchema), (req, res, next
       targetRecordId = record.id
     } else {
       // Nhánh B (tương thích ngược): Xác thực trực tiếp bằng cặp email + otp mà không cần qua bước /verify-otp
-      const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email)
+      const user = await db.prepare('SELECT id FROM users WHERE email = ?').get(email)
 
       if (!user) {
         return res.status(400).json({
@@ -683,7 +691,7 @@ router.post('/reset-password', validate(resetPasswordOtpSchema), (req, res, next
       }
 
       // Lấy OTP mới nhất chưa sử dụng của user
-      const record = db
+      const record = await db
         .prepare(
           `SELECT * FROM password_reset_otps
            WHERE user_id = ? AND used_at IS NULL
@@ -708,7 +716,7 @@ router.post('/reset-password', validate(resetPasswordOtpSchema), (req, res, next
 
       // Kiểm tra khớp mã băm OTP; sai thì cộng dồn số lần thử sai
       if (hashOtp(otp) !== record.otp_hash) {
-        db.prepare('UPDATE password_reset_otps SET attempts = attempts + 1 WHERE id = ?').run(record.id)
+        await db.prepare('UPDATE password_reset_otps SET attempts = attempts + 1 WHERE id = ?').run(record.id)
         return res.status(400).json({
           success: false,
           message: 'Mã OTP không chính xác',
@@ -723,13 +731,13 @@ router.post('/reset-password', validate(resetPasswordOtpSchema), (req, res, next
     const newHash = bcrypt.hashSync(new_password, 10)
 
     // Bước cuối 2: Thực hiện trong 1 transaction để đổi mật khẩu + tăng token_version (đá toàn bộ phiên cũ) + đánh dấu OTP đã dùng đồng thời
-    runTransaction(() => {
-      db.prepare(
-        'UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?'
-      ).run(newHash, targetUserId)
-      db.prepare('UPDATE password_reset_otps SET used_at = CURRENT_TIMESTAMP WHERE id = ?').run(
-        targetRecordId
-      )
+    await runTransaction(async () => {
+      await db
+        .prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?')
+        .run(newHash, targetUserId)
+      await db
+        .prepare('UPDATE password_reset_otps SET used_at = CURRENT_TIMESTAMP WHERE id = ?')
+        .run(targetRecordId)
     })
 
     // Bước cuối 3: Trả thông báo thành công để người dùng quay lại trang đăng nhập
@@ -744,17 +752,21 @@ router.post('/reset-password', validate(resetPasswordOtpSchema), (req, res, next
 
 // === 6. Route API Hồ sơ cá nhân & Bảo mật phiên (yêu cầu authMiddleware) ===
 // 5. Lấy thông tin người dùng hiện tại (GET /api/auth/me)
-router.get('/me', authMiddleware, (req, res) => {
-  // Đọc hồ sơ an toàn từ bảng users theo req.user.id đã được authMiddleware xác thực
-  const user = getSafeUserById(req.user.id)
-  if (!user) {
-    return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
+router.get('/me', authMiddleware, async (req, res, next) => {
+  try {
+    // Đọc hồ sơ an toàn từ bảng users theo req.user.id đã được authMiddleware xác thực
+    const user = await getSafeUserById(req.user.id)
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
+    }
+    res.json({ success: true, user })
+  } catch (err) {
+    next(err)
   }
-  res.json({ success: true, user })
 })
 
 // 6. Đổi mật khẩu khi đang đăng nhập (PUT /api/auth/password)
-router.put('/password', authMiddleware, validate(changePasswordSchema), (req, res, next) => {
+router.put('/password', authMiddleware, validate(changePasswordSchema), async (req, res, next) => {
   try {
     const { current_password, new_password } = req.body
 
@@ -766,7 +778,7 @@ router.put('/password', authMiddleware, validate(changePasswordSchema), (req, re
     }
 
     // Bước 2: Lấy password_hash và token_version hiện tại của user để xác minh mật khẩu cũ
-    const user = db
+    const user = await db
       .prepare('SELECT id, email, password_hash, token_version FROM users WHERE id = ?')
       .get(req.user.id)
 
@@ -778,11 +790,9 @@ router.put('/password', authMiddleware, validate(changePasswordSchema), (req, re
     const newHash = bcrypt.hashSync(new_password, 10)
     const nextVersion = (user.token_version ?? 0) + 1
 
-    db.prepare('UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?').run(
-      newHash,
-      nextVersion,
-      req.user.id
-    )
+    await db
+      .prepare('UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?')
+      .run(newHash, nextVersion, req.user.id)
 
     // Bước 4: Cấp lại JWT mới gắn nextVersion để thiết bị hiện tại không bị đăng xuất
     const token = signAuthToken({ id: user.id, email: user.email, token_version: nextVersion })
@@ -794,29 +804,29 @@ router.put('/password', authMiddleware, validate(changePasswordSchema), (req, re
 })
 
 // 7. Cập nhật họ tên hiển thị (PUT /api/auth/profile)
-router.put('/profile', authMiddleware, validate(profileSchema), (req, res, next) => {
+router.put('/profile', authMiddleware, validate(profileSchema), async (req, res, next) => {
   try {
     const { full_name: fullName } = req.body
 
     // Cập nhật cột full_name trong bảng users và trả về hồ sơ user mới nhất
-    db.prepare('UPDATE users SET full_name = ? WHERE id = ?').run(fullName, req.user.id)
-    res.json({ success: true, data: getSafeUserById(req.user.id) })
+    await db.prepare('UPDATE users SET full_name = ? WHERE id = ?').run(fullName, req.user.id)
+    res.json({ success: true, data: await getSafeUserById(req.user.id) })
   } catch (err) {
     next(err)
   }
 })
 
 // 7b. Cập nhật hoặc xóa ảnh đại diện (PUT /api/auth/avatar)
-router.put('/avatar', authMiddleware, validate(avatarSchema), (req, res, next) => {
+router.put('/avatar', authMiddleware, validate(avatarSchema), async (req, res, next) => {
   try {
     const { avatar } = req.body
 
     // Lưu chuỗi base64 Data URL (hoặc null để gỡ ảnh) vào cột avatar của bảng users
-    db.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(avatar, req.user.id)
+    await db.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(avatar, req.user.id)
     res.json({
       success: true,
       message: avatar ? 'Đã cập nhật ảnh đại diện' : 'Đã xóa ảnh đại diện',
-      data: getSafeUserById(req.user.id),
+      data: await getSafeUserById(req.user.id),
     })
   } catch (err) {
     next(err)
@@ -824,10 +834,10 @@ router.put('/avatar', authMiddleware, validate(avatarSchema), (req, res, next) =
 })
 
 // 8. Cập nhật tùy chọn cá nhân (PUT /api/auth/preferences)
-router.put('/preferences', authMiddleware, validate(preferencesSchema), (req, res, next) => {
+router.put('/preferences', authMiddleware, validate(preferencesSchema), async (req, res, next) => {
   try {
     // Bước 1: Đọc các tùy chọn hiện tại từ DB để giữ nguyên những trường frontend không gửi lên
-    const current = db
+    const current = await db
       .prepare('SELECT currency, cycle_start_day, hide_balance, theme FROM users WHERE id = ?')
       .get(req.user.id)
 
@@ -843,28 +853,32 @@ router.put('/preferences', authMiddleware, validate(preferencesSchema), (req, re
     const nextTheme = req.body.theme ?? current.theme ?? 'light'
 
     // Bước 3: Lưu lại 4 tùy chọn vào bảng users và trả về đối tượng user sau khi cập nhật
-    db.prepare(
-      'UPDATE users SET currency = ?, cycle_start_day = ?, hide_balance = ?, theme = ? WHERE id = ?'
-    ).run(nextCurrency, nextCycleStartDay, nextHideBalance, nextTheme, req.user.id)
+    await db
+      .prepare(
+        'UPDATE users SET currency = ?, cycle_start_day = ?, hide_balance = ?, theme = ? WHERE id = ?'
+      )
+      .run(nextCurrency, nextCycleStartDay, nextHideBalance, nextTheme, req.user.id)
 
-    res.json({ success: true, data: getSafeUserById(req.user.id) })
+    res.json({ success: true, data: await getSafeUserById(req.user.id) })
   } catch (err) {
     next(err)
   }
 })
 
 // 9. Đăng xuất khỏi tất cả các thiết bị khác (POST /api/auth/logout-all)
-router.post('/logout-all', authMiddleware, (req, res, next) => {
+router.post('/logout-all', authMiddleware, async (req, res, next) => {
   try {
     // Bước 1: Lấy token_version hiện tại của tài khoản
-    const user = db.prepare('SELECT id, email, token_version FROM users WHERE id = ?').get(req.user.id)
+    const user = await db
+      .prepare('SELECT id, email, token_version FROM users WHERE id = ?')
+      .get(req.user.id)
     if (!user) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
     }
 
     // Bước 2: Tăng token_version lên 1 -> toàn bộ JWT đã cấp trên các thiết bị khác sẽ lập tức bị từ chối ở authMiddleware
     const nextVersion = (user.token_version ?? 0) + 1
-    db.prepare('UPDATE users SET token_version = ? WHERE id = ?').run(nextVersion, req.user.id)
+    await db.prepare('UPDATE users SET token_version = ? WHERE id = ?').run(nextVersion, req.user.id)
 
     // Bước 3: Ký và trả JWT mới cho riêng phiên hiện tại để người dùng tiếp tục sử dụng bình thường
     const token = signAuthToken({ id: user.id, email: user.email, token_version: nextVersion })
@@ -879,11 +893,11 @@ router.post('/logout-all', authMiddleware, (req, res, next) => {
 })
 
 // 10. Xóa vĩnh viễn tài khoản cá nhân (DELETE /api/auth/account)
-router.delete('/account', authMiddleware, validate(deleteAccountSchema), (req, res, next) => {
+router.delete('/account', authMiddleware, validate(deleteAccountSchema), async (req, res, next) => {
   try {
     const { password } = req.body
     // Bước 1: Lấy password_hash của user và bắt buộc xác nhận đúng mật khẩu hiện tại trước khi xóa dữ liệu
-    const user = db.prepare('SELECT id, password_hash FROM users WHERE id = ?').get(req.user.id)
+    const user = await db.prepare('SELECT id, password_hash FROM users WHERE id = ?').get(req.user.id)
 
     if (!user || !bcrypt.compareSync(password, user.password_hash)) {
       return res.status(400).json({ success: false, message: 'Mật khẩu xác nhận không chính xác' })
@@ -892,9 +906,9 @@ router.delete('/account', authMiddleware, validate(deleteAccountSchema), (req, r
     // Bước 2: Xóa toàn bộ dữ liệu trong 1 transaction:
     // - Phải xóa bảng transactions trước vì có khóa ngoại ON DELETE RESTRICT trỏ tới wallets
     // - Sau đó xóa bản ghi trong bảng users (SQLite tự động ON DELETE CASCADE xóa tiếp wallets, categories riêng, budgets, OTPs)
-    runTransaction(() => {
-      db.prepare('DELETE FROM transactions WHERE user_id = ?').run(req.user.id)
-      db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id)
+    await runTransaction(async () => {
+      await db.prepare('DELETE FROM transactions WHERE user_id = ?').run(req.user.id)
+      await db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id)
     })
 
     // Bước 3: Trả xác nhận đã xóa tài khoản hoàn toàn

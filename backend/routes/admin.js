@@ -53,11 +53,13 @@ const adminResetPasswordSchema = z.object({
 
 // === 3. Hàm hỗ trợ (Ghi nhật ký quản trị, sinh mật khẩu tạm, truy vấn hồ sơ user) ===
 // Ghi 1 dòng lịch sử thao tác quản trị vào bảng admin_audit_logs (lưu cả email mục tiêu để vẫn tra được sau khi xóa user)
-function logAdminAction(adminId, targetUser, action, detail = '') {
-  db.prepare(
-    `INSERT INTO admin_audit_logs (admin_id, target_user_id, target_email, action, detail)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(adminId, targetUser?.id ?? null, targetUser?.email ?? null, action, detail)
+async function logAdminAction(adminId, targetUser, action, detail = '') {
+  await db
+    .prepare(
+      `INSERT INTO admin_audit_logs (admin_id, target_user_id, target_email, action, detail)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(adminId, targetUser?.id ?? null, targetUser?.email ?? null, action, detail)
 }
 
 // Sinh mật khẩu tạm an toàn bằng crypto.randomBytes (loại bỏ các ký tự dễ nhìn nhầm như 0/O, 1/l/I)
@@ -72,8 +74,8 @@ function generateTempPassword(length = 10) {
 }
 
 // Truy vấn thông tin chi tiết 1 user (không lấy password_hash) kèm các số liệu thống kê đếm ví, giao dịch, ngân sách, danh mục tự tạo
-function getAdminUserRow(userId) {
-  return db
+async function getAdminUserRow(userId) {
+  return await db
     .prepare(
       `SELECT
         u.id,
@@ -98,10 +100,10 @@ function getAdminUserRow(userId) {
 
 // === 4. Route API quản trị ===
 // 1. Tổng quan hệ thống (GET /api/admin/overview)
-router.get('/overview', (req, res, next) => {
+router.get('/overview', async (req, res, next) => {
   try {
     // Bước 1: Gom toàn bộ chỉ số thống kê tài khoản trong 1 câu truy vấn SQL tổng hợp trên bảng users
-    const userStats = db
+    const userStats = await db
       .prepare(
         `SELECT
           COUNT(*) AS totalUsers,
@@ -116,9 +118,9 @@ router.get('/overview', (req, res, next) => {
       .get()
 
     // Bước 2: Đếm tổng số lượng ví, giao dịch và ngân sách hiện có trên toàn hệ thống
-    const totalWallets = db.prepare('SELECT COUNT(*) AS count FROM wallets').get().count
-    const totalTransactions = db.prepare('SELECT COUNT(*) AS count FROM transactions').get().count
-    const totalBudgets = db.prepare('SELECT COUNT(*) AS count FROM budgets').get().count
+    const totalWallets = (await db.prepare('SELECT COUNT(*) AS count FROM wallets').get()).count
+    const totalTransactions = (await db.prepare('SELECT COUNT(*) AS count FROM transactions').get()).count
+    const totalBudgets = (await db.prepare('SELECT COUNT(*) AS count FROM budgets').get()).count
 
     // Bước 3: Ép kiểu Number an toàn (phòng SUM trả về null khi bảng users rỗng) rồi trả JSON cho dashboard Admin
     res.json({
@@ -142,7 +144,7 @@ router.get('/overview', (req, res, next) => {
 })
 
 // 2. Danh sách tài khoản có tìm kiếm, lọc, sắp xếp & phân trang (GET /api/admin/users)
-router.get('/users', (req, res, next) => {
+router.get('/users', async (req, res, next) => {
   try {
     // Bước 1: Đọc & chuẩn hóa tham số query string (search, role, status, sort, page, limit tối đa 100 bản ghi/trang)
     const search = String(req.query.search || '').trim().toLowerCase()
@@ -186,12 +188,14 @@ router.get('/users', (req, res, next) => {
     const orderBy = sortMap[sort] || sortMap.newest
 
     // Bước 4: Đếm tổng số tài khoản khớp bộ lọc để tính tổng số trang (totalPages)
-    const total = db
-      .prepare(`SELECT COUNT(*) AS count FROM users u ${whereClause}`)
-      .get(...params).count
+    const total = (
+      await db
+        .prepare(`SELECT COUNT(*) AS count FROM users u ${whereClause}`)
+        .get(...params)
+    ).count
 
     // Bước 5: Truy vấn danh sách user theo trang kèm số lượng ví, giao dịch, ngân sách của từng tài khoản
-    const users = db
+    const users = await db
       .prepare(
         `SELECT
           u.id,
@@ -232,7 +236,7 @@ router.get('/users', (req, res, next) => {
 })
 
 // 3. Chi tiết 1 tài khoản + 10 nhật ký tác động gần nhất (GET /api/admin/users/:id)
-router.get('/users/:id', (req, res, next) => {
+router.get('/users/:id', async (req, res, next) => {
   try {
     // Bước 1: Kiểm tra ID trên URL phải là số nguyên dương
     const targetId = Number(req.params.id)
@@ -241,13 +245,13 @@ router.get('/users/:id', (req, res, next) => {
     }
 
     // Bước 2: Lấy hồ sơ user kèm các chỉ số thống kê qua hàm getAdminUserRow
-    const user = getAdminUserRow(targetId)
+    const user = await getAdminUserRow(targetId)
     if (!user) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
     }
 
     // Bước 3: Lấy 10 hành động quản trị gần nhất đã tác động lên user này (JOIN với bảng users để lấy tên Admin thực hiện)
-    const recentLogs = db
+    const recentLogs = await db
       .prepare(
         `SELECT l.id, l.action, l.detail, l.created_at, a.full_name AS admin_name, a.email AS admin_email
          FROM admin_audit_logs l
@@ -272,13 +276,15 @@ router.get('/users/:id', (req, res, next) => {
 })
 
 // 4. Thay đổi vai trò admin <-> user (PATCH /api/admin/users/:id/role)
-router.patch('/users/:id/role', validate(updateRoleSchema), (req, res, next) => {
+router.patch('/users/:id/role', validate(updateRoleSchema), async (req, res, next) => {
   try {
     // Bước 1: Lấy thông tin tài khoản mục tiêu từ bảng users
     const targetId = Number(req.params.id)
     const { role } = req.body
 
-    const target = db.prepare('SELECT id, email, role, status FROM users WHERE id = ?').get(targetId)
+    const target = await db
+      .prepare('SELECT id, email, role, status FROM users WHERE id = ?')
+      .get(targetId)
     if (!target) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
     }
@@ -293,9 +299,11 @@ router.patch('/users/:id/role', validate(updateRoleSchema), (req, res, next) => 
 
     // Bước 3: Nếu hạ quyền một Admin -> kiểm tra phải còn ít nhất 1 Admin active khác trong hệ thống
     if (target.role === 'admin' && role === 'user') {
-      const remainingAdmins = db
-        .prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND status = 'active' AND id != ?")
-        .get(targetId).count
+      const remainingAdmins = (
+        await db
+          .prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND status = 'active' AND id != ?")
+          .get(targetId)
+      ).count
       if (remainingAdmins === 0) {
         return res.status(400).json({
           success: false,
@@ -305,9 +313,9 @@ router.patch('/users/:id/role', validate(updateRoleSchema), (req, res, next) => 
     }
 
     // Bước 4: Cập nhật role và ghi audit log trong cùng 1 transaction để đảm bảo log luôn khớp với thay đổi DB
-    runTransaction(() => {
-      db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, targetId)
-      logAdminAction(
+    await runTransaction(async () => {
+      await db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, targetId)
+      await logAdminAction(
         req.user.id,
         target,
         'change_role',
@@ -319,7 +327,7 @@ router.patch('/users/:id/role', validate(updateRoleSchema), (req, res, next) => 
     res.json({
       success: true,
       message: role === 'admin' ? 'Đã cấp quyền Admin' : 'Đã chuyển về quyền User',
-      data: getAdminUserRow(targetId),
+      data: await getAdminUserRow(targetId),
     })
   } catch (err) {
     next(err)
@@ -327,13 +335,15 @@ router.patch('/users/:id/role', validate(updateRoleSchema), (req, res, next) => 
 })
 
 // 5. Khóa / Mở khóa tài khoản (PATCH /api/admin/users/:id/status)
-router.patch('/users/:id/status', validate(updateStatusSchema), (req, res, next) => {
+router.patch('/users/:id/status', validate(updateStatusSchema), async (req, res, next) => {
   try {
     // Bước 1: Tìm tài khoản mục tiêu trong bảng users
     const targetId = Number(req.params.id)
     const { status } = req.body
 
-    const target = db.prepare('SELECT id, email, role, status FROM users WHERE id = ?').get(targetId)
+    const target = await db
+      .prepare('SELECT id, email, role, status FROM users WHERE id = ?')
+      .get(targetId)
     if (!target) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
     }
@@ -348,9 +358,11 @@ router.patch('/users/:id/status', validate(updateStatusSchema), (req, res, next)
 
     // Bước 3: Nếu khóa 1 Admin -> đảm bảo hệ thống vẫn còn ít nhất 1 Admin active khác
     if (target.role === 'admin' && status === 'locked') {
-      const remainingAdmins = db
-        .prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND status = 'active' AND id != ?")
-        .get(targetId).count
+      const remainingAdmins = (
+        await db
+          .prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND status = 'active' AND id != ?")
+          .get(targetId)
+      ).count
       if (remainingAdmins === 0) {
         return res.status(400).json({
           success: false,
@@ -360,17 +372,16 @@ router.patch('/users/:id/status', validate(updateStatusSchema), (req, res, next)
     }
 
     // Bước 4: Cập nhật trạng thái và ghi audit log trong cùng 1 transaction
-    runTransaction(() => {
+    await runTransaction(async () => {
       if (status === 'locked') {
         // Khi khóa đồng thời tăng token_version để vô hiệu hóa ngay mọi JWT đang đăng nhập trên thiết bị user
-        db.prepare('UPDATE users SET status = ?, token_version = token_version + 1 WHERE id = ?').run(
-          status,
-          targetId
-        )
+        await db
+          .prepare('UPDATE users SET status = ?, token_version = token_version + 1 WHERE id = ?')
+          .run(status, targetId)
       } else {
-        db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, targetId)
+        await db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, targetId)
       }
-      logAdminAction(
+      await logAdminAction(
         req.user.id,
         target,
         status === 'locked' ? 'lock_user' : 'unlock_user',
@@ -382,7 +393,7 @@ router.patch('/users/:id/status', validate(updateStatusSchema), (req, res, next)
     res.json({
       success: true,
       message: status === 'locked' ? 'Đã khóa tài khoản' : 'Đã mở khóa tài khoản',
-      data: getAdminUserRow(targetId),
+      data: await getAdminUserRow(targetId),
     })
   } catch (err) {
     next(err)
@@ -390,11 +401,11 @@ router.patch('/users/:id/status', validate(updateStatusSchema), (req, res, next)
 })
 
 // 6. Buộc đăng xuất tất cả thiết bị của 1 user (POST /api/admin/users/:id/force-logout)
-router.post('/users/:id/force-logout', (req, res, next) => {
+router.post('/users/:id/force-logout', async (req, res, next) => {
   try {
     // Bước 1: Kiểm tra tài khoản mục tiêu tồn tại
     const targetId = Number(req.params.id)
-    const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(targetId)
+    const target = await db.prepare('SELECT id, email FROM users WHERE id = ?').get(targetId)
     if (!target) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
     }
@@ -408,9 +419,9 @@ router.post('/users/:id/force-logout', (req, res, next) => {
     }
 
     // Bước 3: Tăng token_version thêm 1 (làm hỏng toàn bộ JWT cũ) và ghi audit log trong 1 transaction
-    runTransaction(() => {
-      db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(targetId)
-      logAdminAction(req.user.id, target, 'force_logout', 'Thu hồi toàn bộ phiên đăng nhập')
+    await runTransaction(async () => {
+      await db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(targetId)
+      await logAdminAction(req.user.id, target, 'force_logout', 'Thu hồi toàn bộ phiên đăng nhập')
     })
 
     res.json({
@@ -423,11 +434,11 @@ router.post('/users/:id/force-logout', (req, res, next) => {
 })
 
 // 7. Đặt lại mật khẩu cho user (POST /api/admin/users/:id/reset-password)
-router.post('/users/:id/reset-password', validate(adminResetPasswordSchema), (req, res, next) => {
+router.post('/users/:id/reset-password', validate(adminResetPasswordSchema), async (req, res, next) => {
   try {
     // Bước 1: Kiểm tra tài khoản mục tiêu có tồn tại trong DB
     const targetId = Number(req.params.id)
-    const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(targetId)
+    const target = await db.prepare('SELECT id, email FROM users WHERE id = ?').get(targetId)
     if (!target) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
     }
@@ -445,11 +456,11 @@ router.post('/users/:id/reset-password', validate(adminResetPasswordSchema), (re
     const hash = bcrypt.hashSync(tempPassword, 10)
 
     // Bước 4: Cập nhật password_hash, tăng token_version để đá mọi phiên cũ và ghi nhật ký trong 1 transaction
-    runTransaction(() => {
-      db.prepare(
-        'UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?'
-      ).run(hash, targetId)
-      logAdminAction(req.user.id, target, 'reset_password', 'Đặt lại mật khẩu và thu hồi phiên cũ')
+    await runTransaction(async () => {
+      await db
+        .prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?')
+        .run(hash, targetId)
+      await logAdminAction(req.user.id, target, 'reset_password', 'Đặt lại mật khẩu và thu hồi phiên cũ')
     })
 
     // Bước 5: Trả mật khẩu tạm 1 lần duy nhất cho Admin gửi lại cho người dùng
@@ -464,11 +475,11 @@ router.post('/users/:id/reset-password', validate(adminResetPasswordSchema), (re
 })
 
 // 8. Xóa vĩnh viễn tài khoản người dùng (DELETE /api/admin/users/:id)
-router.delete('/users/:id', (req, res, next) => {
+router.delete('/users/:id', async (req, res, next) => {
   try {
     // Bước 1: Kiểm tra tài khoản mục tiêu tồn tại
     const targetId = Number(req.params.id)
-    const target = db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(targetId)
+    const target = await db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(targetId)
     if (!target) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
     }
@@ -493,10 +504,10 @@ router.delete('/users/:id', (req, res, next) => {
     // - Ghi audit log trước khi xóa
     // - Xóa bảng transactions trước vì wallets có khóa ngoại ON DELETE RESTRICT từ transactions
     // - Xóa dòng user (SQLite tự ON DELETE CASCADE xóa tiếp wallets, categories riêng, budgets, OTPs)
-    runTransaction(() => {
-      logAdminAction(req.user.id, target, 'delete_user', `Xóa vĩnh viễn tài khoản ${target.email}`)
-      db.prepare('DELETE FROM transactions WHERE user_id = ?').run(targetId)
-      db.prepare('DELETE FROM users WHERE id = ?').run(targetId)
+    await runTransaction(async () => {
+      await logAdminAction(req.user.id, target, 'delete_user', `Xóa vĩnh viễn tài khoản ${target.email}`)
+      await db.prepare('DELETE FROM transactions WHERE user_id = ?').run(targetId)
+      await db.prepare('DELETE FROM users WHERE id = ?').run(targetId)
     })
 
     res.json({
@@ -509,12 +520,12 @@ router.delete('/users/:id', (req, res, next) => {
 })
 
 // 9. Xem nhật ký thao tác quản trị (GET /api/admin/audit-logs)
-router.get('/audit-logs', (req, res, next) => {
+router.get('/audit-logs', async (req, res, next) => {
   try {
     // Bước 1: Lấy giới hạn số dòng cần hiển thị (mặc định 40, tối thiểu 1, tối đa 100)
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 40))
     // Bước 2: Truy vấn bảng admin_audit_logs mới nhất trước, LEFT JOIN bảng users để hiển thị tên & email Admin thao tác
-    const logs = db
+    const logs = await db
       .prepare(
         `SELECT
           l.id,

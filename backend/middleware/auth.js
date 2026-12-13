@@ -15,7 +15,7 @@ const jwt = require('jsonwebtoken')
 const { db } = require('../db')
 
 // === 2. Middleware kiểm tra xác thực JWT & trạng thái tài khoản ===
-function authMiddleware(req, res, next) {
+async function authMiddleware(req, res, next) {
   // Bước 1: Đọc header Authorization do frontend đính kèm trong mỗi request
   const authHeader = req.headers.authorization
 
@@ -27,11 +27,18 @@ function authMiddleware(req, res, next) {
   // Bước 2: Tách phần chuỗi JWT phía sau từ khóa "Bearer "
   const token = authHeader.split(' ')[1]
 
+  let decoded
   try {
     // Bước 3: Xác minh chữ ký và hạn sử dụng của JWT bằng khóa bí mật JWT_SECRET
-    const decoded = jwt.verify(token, process.env.JWT_SECRET)
+    decoded = jwt.verify(token, process.env.JWT_SECRET)
+  } catch {
+    // JWT sai chữ ký, bị sửa đổi hoặc đã hết hạn (TokenExpiredError / JsonWebTokenError) -> trả 401
+    return res.status(401).json({ success: false, message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' })
+  }
+
+  try {
     // Bước 4: Truy vấn bảng users trong DB để lấy trạng thái mới nhất (role, status, token_version)
-    const user = db
+    const user = await db
       .prepare('SELECT id, email, role, status, token_version FROM users WHERE id = ?')
       .get(decoded.id)
 
@@ -60,9 +67,8 @@ function authMiddleware(req, res, next) {
     }
     // Cho phép request đi tiếp sang middleware hoặc route handler tiếp theo
     next()
-  } catch {
-    // JWT sai chữ ký, bị sửa đổi hoặc đã hết hạn (TokenExpiredError / JsonWebTokenError) -> trả 401
-    return res.status(401).json({ success: false, message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' })
+  } catch (err) {
+    next(err)
   }
 }
 
