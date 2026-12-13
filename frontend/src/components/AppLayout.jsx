@@ -328,8 +328,8 @@ export default function AppLayout() {
       </aside>
 
       {/* ==================== NỘI DUNG CHÍNH (ĐẨY LỀ TRÁI TRÊN DESKTOP & ĐỆM ĐÁY TRÊN MOBILE) ==================== */}
-      {/* `lg:ml-64` chừa chỗ cho Sidebar cố định; `pb-24` chừa chỗ cho Bottom Nav trên Mobile */}
-      <main className="flex-1 lg:ml-64 pb-24 lg:pb-10">
+      {/* `lg:ml-64` chừa chỗ cho Sidebar cố định; `pb-28` chừa chỗ cho thanh điều hướng nổi (Floating Pill) trên Mobile */}
+      <main className="flex-1 lg:ml-64 pb-28 lg:pb-10">
         {/* ==================== KHU VỰC 2: MOBILE HEADER (< 1024px) ==================== */}
         {/* Thanh tiêu đề dính trên cùng (sticky top-0) kèm nền mờ kính; ẩn hoàn toàn trên Desktop */}
         <header className="lg:hidden sticky top-0 z-20 bg-white/95 dark:bg-[#141E1B]/95 backdrop-blur-md border-b border-[#DCE7E2] dark:border-[#253630] px-4 py-3 flex items-center justify-between transition-colors">
@@ -397,74 +397,91 @@ export default function AppLayout() {
       </main>
 
       {/* ==================== KHU VỰC 3: BOTTOM NAVIGATION MOBILE (< 1024px) ==================== */}
-      {/* Thanh điều hướng cố định dưới đáy màn hình Mobile, chia 5 cột cân xứng với nút `+` nổi ở giữa */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-[#141E1B] border-t border-[#DCE7E2] dark:border-[#253630] z-30 px-2 py-1.5 shadow-[0_-4px_14px_rgba(31,46,41,0.05)] dark:shadow-[0_-4px_16px_rgba(0,0,0,0.35)]">
-        <div className="grid grid-cols-5 items-center">
-          {/* Cột 1: Tổng quan */}
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) =>
-              `flex flex-col items-center py-1 text-[11px] font-semibold ${
-                isActive ? 'text-[#2D7A63] dark:text-[#5CC9A7]' : 'text-[#7C9189] dark:text-[#7E968C]'
-              }`
-            }
-          >
-            <NavGlyph name="overview" className="w-5 h-5 mb-0.5" />
-            Tổng quan
-          </NavLink>
-
-          {/* Cột 2: Sổ thu chi */}
-          <NavLink
-            to="/transactions"
-            className={({ isActive }) =>
-              `flex flex-col items-center py-1 text-[11px] font-semibold ${
-                isActive ? 'text-[#2D7A63] dark:text-[#5CC9A7]' : 'text-[#7C9189] dark:text-[#7E968C]'
-              }`
-            }
-          >
-            <NavGlyph name="ledger" className="w-5 h-5 mb-0.5" />
-            Sổ thu chi
-          </NavLink>
-
-          {/* Cột 3 (Giữa): Nút tròn `+` đẩy nổi lên trên (`-mt-6`) để ghi giao dịch nhanh bằng một chạm */}
-          <div className="flex justify-center -mt-6">
-            <button
-              onClick={openAddModal}
-              aria-label="Ghi giao dịch"
-              className="w-13 h-13 rounded-full bg-[#2D7A63] hover:bg-[#236350] text-white shadow-lg flex items-center justify-center border-4 border-[#F6F8F7] dark:border-[#0D1412] transition"
+      {/* Thanh điều hướng dạng viên thuốc nổi (Floating Glass Pill) tách khỏi mép đáy theo phong cách hiện đại */}
+      <div
+        className="lg:hidden fixed inset-x-0 z-30 px-3 pointer-events-none"
+        style={{ bottom: 'max(16px, calc(env(safe-area-inset-bottom) + 10px))' }}
+      >
+        <nav
+          aria-label="Điều hướng chính"
+          className="pointer-events-auto max-w-[430px] mx-auto rounded-full bg-white/90 dark:bg-[#16221E]/90 backdrop-blur-xl border border-[#DCE7E2]/90 dark:border-white/10 p-1.5 shadow-[0_8px_30px_rgba(18,38,31,0.12),0_2px_6px_rgba(18,38,31,0.06)] dark:shadow-[0_10px_32px_rgba(0,0,0,0.55)] transition-colors"
+        >
+          <div className="grid grid-cols-[1fr_1fr_52px_1fr_1fr] items-center gap-0.5">
+            {/* Cột 1: Tổng quan */}
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-full text-[10.5px] leading-tight font-semibold whitespace-nowrap transition-all duration-200 active:scale-95 ${
+                  isActive
+                    ? 'bg-[#EAF3F0] dark:bg-[#1E3A31] text-[#236350] dark:text-[#6EE7B7]'
+                    : 'text-[#687F76] dark:text-[#8CA49A] hover:text-[#1F2E29] dark:hover:text-[#E7F0EC]'
+                }`
+              }
             >
-              <NavGlyph name="plus" className="w-6 h-6" />
-            </button>
+              <NavGlyph name="overview" className="w-[19px] h-[19px]" />
+              Tổng quan
+            </NavLink>
+
+            {/* Cột 2: Sổ thu chi */}
+            <NavLink
+              to="/transactions"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-full text-[10.5px] leading-tight font-semibold whitespace-nowrap transition-all duration-200 active:scale-95 ${
+                  isActive
+                    ? 'bg-[#EAF3F0] dark:bg-[#1E3A31] text-[#236350] dark:text-[#6EE7B7]'
+                    : 'text-[#687F76] dark:text-[#8CA49A] hover:text-[#1F2E29] dark:hover:text-[#E7F0EC]'
+                }`
+              }
+            >
+              <NavGlyph name="ledger" className="w-[19px] h-[19px]" />
+              Sổ thu chi
+            </NavLink>
+
+            {/* Cột 3 (Giữa): Nút tròn `+` gọn gàng ngay trong thanh nổi để ghi giao dịch nhanh */}
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={openAddModal}
+                aria-label="Ghi giao dịch"
+                className="w-11 h-11 rounded-full bg-gradient-to-br from-[#31876C] to-[#215E4C] hover:from-[#2B7B62] hover:to-[#1B5141] text-white shadow-[0_4px_12px_rgba(45,122,99,0.36)] active:scale-95 flex items-center justify-center transition-all duration-200"
+              >
+                <NavGlyph name="plus" className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Cột 4: Ngân sách */}
+            <NavLink
+              to="/budgets"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-full text-[10.5px] leading-tight font-semibold whitespace-nowrap transition-all duration-200 active:scale-95 ${
+                  isActive
+                    ? 'bg-[#EAF3F0] dark:bg-[#1E3A31] text-[#236350] dark:text-[#6EE7B7]'
+                    : 'text-[#687F76] dark:text-[#8CA49A] hover:text-[#1F2E29] dark:hover:text-[#E7F0EC]'
+                }`
+              }
+            >
+              <NavGlyph name="budgets" className="w-[19px] h-[19px]" />
+              Ngân sách
+            </NavLink>
+
+            {/* Cột 5: Cài đặt */}
+            <NavLink
+              to="/settings"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-full text-[10.5px] leading-tight font-semibold whitespace-nowrap transition-all duration-200 active:scale-95 ${
+                  isActive
+                    ? 'bg-[#EAF3F0] dark:bg-[#1E3A31] text-[#236350] dark:text-[#6EE7B7]'
+                    : 'text-[#687F76] dark:text-[#8CA49A] hover:text-[#1F2E29] dark:hover:text-[#E7F0EC]'
+                }`
+              }
+            >
+              <NavGlyph name="settings" className="w-[19px] h-[19px]" />
+              Cài đặt
+            </NavLink>
           </div>
-
-          {/* Cột 4: Ngân sách */}
-          <NavLink
-            to="/budgets"
-            className={({ isActive }) =>
-              `flex flex-col items-center py-1 text-[11px] font-semibold ${
-                isActive ? 'text-[#2D7A63] dark:text-[#5CC9A7]' : 'text-[#7C9189] dark:text-[#7E968C]'
-              }`
-            }
-          >
-            <NavGlyph name="budgets" className="w-5 h-5 mb-0.5" />
-            Ngân sách
-          </NavLink>
-
-          {/* Cột 5: Cài đặt */}
-          <NavLink
-            to="/settings"
-            className={({ isActive }) =>
-              `flex flex-col items-center py-1 text-[11px] font-semibold ${
-                isActive ? 'text-[#2D7A63] dark:text-[#5CC9A7]' : 'text-[#7C9189] dark:text-[#7E968C]'
-              }`
-            }
-          >
-            <NavGlyph name="settings" className="w-5 h-5 mb-0.5" />
-            Cài đặt
-          </NavLink>
-        </div>
-      </nav>
+        </nav>
+      </div>
 
       {/* ==================== MODAL THÊM / SỬA GIAO DỊCH DÙNG CHUNG ==================== */}
       {/* Gắn ở cấp AppLayout để mọi nút "Ghi giao dịch" ở Sidebar, Bottom Nav và các trang con đều dùng chung 1 instance */}
