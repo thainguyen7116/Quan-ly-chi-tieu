@@ -35,6 +35,8 @@ const transactionRoutes = require('./routes/transactions')
 const dashboardRoutes = require('./routes/dashboard')
 const budgetRoutes = require('./routes/budgets')
 const adminRoutes = require('./routes/admin')
+const feedbackRoutes = require('./routes/feedback')
+const announcementRoutes = require('./routes/announcements')
 const errorHandler = require('./middleware/errorHandler')
 
 // Khởi tạo ứng dụng Express và lấy cổng lắng nghe (mặc định 5000 nếu .env không cấu hình PORT)
@@ -117,6 +119,8 @@ app.use('/api/transactions', transactionRoutes)
 app.use('/api/dashboard', dashboardRoutes)
 app.use('/api/budgets', budgetRoutes)
 app.use('/api/admin', adminRoutes)
+app.use('/api/feedback', feedbackRoutes)
+app.use('/api/announcements', announcementRoutes)
 
 // === 6. Middleware xử lý lỗi tập trung & khởi chạy máy chủ ===
 // Luôn đặt sau cùng để hứng mọi lỗi truyền qua next(err) từ toàn bộ middleware và routes phía trên

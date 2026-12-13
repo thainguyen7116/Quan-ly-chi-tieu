@@ -17,12 +17,16 @@
  *    `refreshKey` trong `useEffect` để tự tải lại số liệu mới nhất.
  */
 
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Star } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { adminService } from '../services/adminService'
 import BrandMark from './ui/BrandMark'
 import UserAvatar from './ui/UserAvatar'
 import TransactionModal from './TransactionModal'
+import NotificationBell from './NotificationBell'
+import FeedbackModal from './FeedbackModal'
 
 // ==================== HẰNG SỐ & COMPONENT PHỤ ====================
 
@@ -118,6 +122,35 @@ export default function AppLayout() {
   const [editingTx, setEditingTx] = useState(null)
   // Bộ đếm tín hiệu đồng bộ: mỗi khi tăng lên 1, các trang con đang lắng nghe `refreshKey` sẽ tự gọi lại API
   const [refreshKey, setRefreshKey] = useState(0)
+  // Bật/tắt modal Góp ý & Đánh giá 1-5 sao dùng chung
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false)
+  // Số góp ý mới chưa đọc hiển thị dạng badge trên menu Quản trị (chỉ tải khi là Admin)
+  const [unreadFeedbacks, setUnreadFeedbacks] = useState(0)
+
+  const loadAdminUnread = useCallback(() => {
+    if (user?.role !== 'admin') {
+      setUnreadFeedbacks(0)
+      return
+    }
+    adminService
+      .getOverview()
+      .then((ov) => setUnreadFeedbacks(Number(ov?.unreadFeedbacks || 0)))
+      .catch(() => {})
+  }, [user?.role])
+
+  useEffect(() => {
+    loadAdminUnread()
+    if (user?.role !== 'admin') return
+    const onFeedbackChanged = () => loadAdminUnread()
+    window.addEventListener('admin-feedback-updated', onFeedbackChanged)
+    window.addEventListener('focus', onFeedbackChanged)
+    return () => {
+      window.removeEventListener('admin-feedback-updated', onFeedbackChanged)
+      window.removeEventListener('focus', onFeedbackChanged)
+    }
+  }, [loadAdminUnread, user?.role])
+
+  const openFeedbackModal = () => setIsFeedbackOpen(true)
 
   // ==================== HÀM XỬ LÝ SỰ KIỆN ====================
 
@@ -148,20 +181,23 @@ export default function AppLayout() {
       {/* ==================== KHU VỰC 1: SIDEBAR DESKTOP (>= 1024px) ==================== */}
       {/* Cố định bên trái rộng w-64 (256px), tự động ẩn trên màn hình nhỏ hơn `lg` */}
       <aside className="hidden lg:flex lg:flex-col w-64 bg-white dark:bg-[#141E1B] border-r border-[#DCE7E2] dark:border-[#253630] fixed inset-y-0 left-0 z-30 transition-colors">
-        {/* Logo thương hiệu: bấm vào để quay nhanh về trang Tổng quan */}
-        <Link
-          to="/"
-          title="Về màn hình Tổng quan"
-          className="px-5 py-5 flex items-center gap-3 border-b border-[#ECF2EF] dark:border-[#1E2D28] hover:bg-[#F7FAF8] dark:hover:bg-[#182521] transition"
-        >
-          <BrandMark size={36} />
-          <div className="min-w-0">
-            <h1 className="text-base font-bold tracking-wide text-[#2D7A63] dark:text-[#5CC9A7] leading-tight">
-              Sổ Chi Tiêu
-            </h1>
-            <p className="text-[11px] text-[#6B8279] dark:text-[#93ABA1] mt-0.5">Tài chính cá nhân</p>
-          </div>
-        </Link>
+        {/* Logo thương hiệu (bấm về Tổng quan) + Chuông thông báo cập nhật */}
+        <div className="px-4 py-4 flex items-center justify-between gap-2 border-b border-[#ECF2EF] dark:border-[#1E2D28]">
+          <Link
+            to="/"
+            title="Về màn hình Tổng quan"
+            className="flex items-center gap-3 min-w-0 flex-1 rounded-xl p-1 -m-1 hover:bg-[#F7FAF8] dark:hover:bg-[#182521] transition"
+          >
+            <BrandMark size={36} />
+            <div className="min-w-0">
+              <h1 className="text-base font-bold tracking-wide text-[#2D7A63] dark:text-[#5CC9A7] leading-tight truncate">
+                Sổ Chi Tiêu
+              </h1>
+              <p className="text-[11px] text-[#6B8279] dark:text-[#93ABA1] mt-0.5 truncate">Tài chính cá nhân</p>
+            </div>
+          </Link>
+          <NotificationBell onOpenFeedback={openFeedbackModal} />
+        </div>
 
         {/* Nút hành động chính (CTA): mở modal ghi giao dịch mới từ bất kỳ trang nào */}
         <div className="p-4">
@@ -222,13 +258,33 @@ export default function AppLayout() {
                       <span className="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-[#2D7A63] dark:bg-[#5CC9A7]" />
                     )}
                     <NavGlyph name="admin" className="w-[18px] h-[18px]" />
-                    Quản trị
+                    <span className="flex-1">Quản trị</span>
+                    {unreadFeedbacks > 0 && (
+                      <span
+                        title={`${unreadFeedbacks} góp ý mới chưa đọc`}
+                        className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#D93838] text-white text-[11px] font-bold flex items-center justify-center tabular-nums"
+                      >
+                        {unreadFeedbacks > 9 ? '9+' : unreadFeedbacks}
+                      </span>
+                    )}
                   </>
                 )}
               </NavLink>
             </div>
           )}
         </nav>
+
+        {/* Nút Góp ý & Đánh giá 1-5 sao gọn ngay trên chân Sidebar */}
+        <div className="px-3 pb-2">
+          <button
+            type="button"
+            onClick={openFeedbackModal}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-[#4E645C] dark:text-[#9BB2A8] hover:bg-[#F4F8F6] dark:hover:bg-[#1A2723] hover:text-[#236350] dark:hover:text-[#6EE7B7] transition"
+          >
+            <Star className="w-4 h-4 text-amber-500 shrink-0" />
+            Góp ý & Đánh giá
+          </button>
+        </div>
 
         {/* Chân Sidebar: thẻ thông tin tài khoản (bấm vào tới /settings) + nút Đăng xuất */}
         <div className="p-4 border-t border-[#ECF2EF] dark:border-[#1E2D28] flex items-center justify-between gap-2">
@@ -280,13 +336,14 @@ export default function AppLayout() {
             <span className="text-base font-bold text-[#2D7A63] dark:text-[#5CC9A7]">Sổ Chi Tiêu</span>
           </Link>
 
-          {/* Cụm phím tắt bên phải: Quản trị (nếu là admin), Ví tiền (không nằm trên Bottom Nav), và Avatar tới Cài đặt */}
-          <div className="flex items-center gap-2">
+          {/* Cụm phím tắt bên phải: Chuông thông báo, Quản trị (nếu là admin), Ví tiền và Avatar */}
+          <div className="flex items-center gap-1.5">
+            <NotificationBell onOpenFeedback={openFeedbackModal} />
             {user?.role === 'admin' && (
               <NavLink
                 to="/admin"
                 className={({ isActive }) =>
-                  `inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                  `relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition ${
                     isActive
                       ? 'bg-[#2D7A63] text-white border-[#2D7A63]'
                       : 'bg-[#F6F8F7] dark:bg-[#1B2823] text-[#236350] dark:text-[#6EE7B7] border-[#DCE7E2] dark:border-[#253630]'
@@ -295,6 +352,11 @@ export default function AppLayout() {
               >
                 <NavGlyph name="admin" className="w-3.5 h-3.5" />
                 Quản trị
+                {unreadFeedbacks > 0 && (
+                  <span className="ml-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#D93838] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                    {unreadFeedbacks > 9 ? '9+' : unreadFeedbacks}
+                  </span>
+                )}
               </NavLink>
             )}
             <NavLink
@@ -323,7 +385,7 @@ export default function AppLayout() {
             - `refreshKey`: số đếm để các trang con đưa vào dependency của `useEffect` nhằm tự tải lại dữ liệu
             - `triggerRefresh`: cho phép trang con chủ động yêu cầu đồng bộ lại dữ liệu */}
         <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8">
-          <Outlet context={{ openAddModal, openEditModal, refreshKey, triggerRefresh }} />
+          <Outlet context={{ openAddModal, openEditModal, openFeedbackModal, refreshKey, triggerRefresh }} />
         </div>
       </main>
 
@@ -405,6 +467,9 @@ export default function AppLayout() {
         editingTx={editingTx}
         onSuccess={triggerRefresh}
       />
+
+      {/* ==================== MODAL GÓP Ý & ĐÁNH GIÁ 1-5 SAO DÙNG CHUNG ==================== */}
+      <FeedbackModal isOpen={isFeedbackOpen} onClose={() => setIsFeedbackOpen(false)} />
     </div>
   )
 }

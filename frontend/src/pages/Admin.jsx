@@ -36,6 +36,9 @@ import UserAvatar from '../components/ui/UserAvatar'
 import Modal from '../components/ui/Modal'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import Skeleton from '../components/ui/Skeleton'
+import AdminRankingsTab from '../components/admin/AdminRankingsTab'
+import AdminFeedbacksTab from '../components/admin/AdminFeedbacksTab'
+import AdminAnnouncementsTab from '../components/admin/AdminAnnouncementsTab'
 
 // ============================================================================
 // HÀM TIỆN ÍCH ĐỊNH DẠNG THỜI GIAN, METADATA NHẬT KÝ & XUẤT CSV
@@ -83,6 +86,9 @@ const ACTION_META = {
   force_logout: { label: 'Đăng xuất phiên', cls: 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300' },
   reset_password: { label: 'Đặt lại mật khẩu', cls: 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300' },
   delete_user: { label: 'Xóa tài khoản', cls: 'bg-red-50 dark:bg-red-950/50 text-[#C93B3B] dark:text-[#F06A6A]' },
+  reply_feedback: { label: 'Phản hồi góp ý', cls: 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300' },
+  publish_announcement: { label: 'Đăng thông báo', cls: 'bg-[#EAF3F0] dark:bg-[#183028] text-[#236350] dark:text-[#6EE7B7]' },
+  delete_announcement: { label: 'Xóa thông báo', cls: 'bg-red-50 dark:bg-red-950/50 text-[#C93B3B] dark:text-[#F06A6A]' },
 }
 
 // Xuất danh sách tài khoản hiện tại ra file CSV kèm tiền tố BOM (\uFEFF) để Excel đọc chuẩn UTF-8 tiếng Việt
@@ -123,12 +129,22 @@ export default function Admin() {
   // Lấy thông tin quản trị viên hiện tại để đánh dấu "Bạn" và ẩn các hành động tự khóa/tự xóa
   const { user: currentUser } = useAuth()
 
-  // Tab đang xem ('users' | 'logs') và dữ liệu tổng quan / danh sách tài khoản / nhật ký
+  // Tab đang xem ('users' | 'rankings' | 'feedbacks' | 'announcements' | 'logs')
   const [activeTab, setActiveTab] = useState('users')
   const [overview, setOverview] = useState(null)
   const [users, setUsers] = useState([])
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 })
   const [logs, setLogs] = useState([])
+
+  // Dữ liệu cho 3 tab mới: Xếp hạng (Rank), Góp ý & Đánh giá sao, Thông báo cập nhật
+  const [rankings, setRankings] = useState([])
+  const [loadingRankings, setLoadingRankings] = useState(false)
+  const [feedbackData, setFeedbackData] = useState(null)
+  const [loadingFeedbacks, setLoadingFeedbacks] = useState(false)
+  const [fbStatusFilter, setFbStatusFilter] = useState('')
+  const [fbRatingFilter, setFbRatingFilter] = useState('')
+  const [announcementData, setAnnouncementData] = useState(null)
+  const [loadingAnnouncements, setLoadingAnnouncements] = useState(false)
 
   // Nhóm state tìm kiếm (debounce 250ms), lọc vai trò/trạng thái, sắp xếp và phân trang
   const [searchInput, setSearchInput] = useState('')
@@ -201,6 +217,39 @@ export default function Admin() {
       .finally(() => setLoadingLogs(false))
   }, [])
 
+  // Tải bảng xếp hạng mức độ sử dụng của người dùng
+  const loadRankings = useCallback(() => {
+    setLoadingRankings(true)
+    adminService
+      .getRankings()
+      .then(setRankings)
+      .catch(() => toast.error('Không tải được bảng xếp hạng'))
+      .finally(() => setLoadingRankings(false))
+  }, [])
+
+  // Tải danh sách góp ý & thống kê đánh giá sao theo bộ lọc
+  const loadFeedbacks = useCallback(() => {
+    setLoadingFeedbacks(true)
+    adminService
+      .getFeedbacks({
+        status: fbStatusFilter || undefined,
+        rating: fbRatingFilter || undefined,
+      })
+      .then(setFeedbackData)
+      .catch(() => toast.error('Không tải được danh sách góp ý'))
+      .finally(() => setLoadingFeedbacks(false))
+  }, [fbStatusFilter, fbRatingFilter])
+
+  // Tải danh sách thông báo cập nhật đã đăng
+  const loadAnnouncements = useCallback(() => {
+    setLoadingAnnouncements(true)
+    adminService
+      .getAnnouncements()
+      .then(setAnnouncementData)
+      .catch(() => toast.error('Không tải được danh sách thông báo'))
+      .finally(() => setLoadingAnnouncements(false))
+  }, [])
+
   // Tải thông tin chi tiết + thống kê + lịch sử tác động của 1 tài khoản cụ thể
   const loadDetail = useCallback((id) => {
     setLoadingDetail(true)
@@ -224,12 +273,13 @@ export default function Admin() {
     loadUsers(page)
   }, [loadUsers, page])
 
-  // Chỉ gọi API nhật ký khi người dùng chuyển sang tab "Nhật ký"
+  // Chỉ gọi API theo đúng tab người dùng đang mở để tránh tải dư thừa
   useEffect(() => {
-    if (activeTab === 'logs') {
-      loadLogs()
-    }
-  }, [activeTab, loadLogs])
+    if (activeTab === 'logs') loadLogs()
+    else if (activeTab === 'rankings') loadRankings()
+    else if (activeTab === 'feedbacks') loadFeedbacks()
+    else if (activeTab === 'announcements') loadAnnouncements()
+  }, [activeTab, loadLogs, loadRankings, loadFeedbacks, loadAnnouncements])
 
   // ==========================================================================
   // HÀM XỬ LÝ MODAL & CÁC THAO TÁC QUẢN TRỊ
@@ -385,29 +435,32 @@ export default function Admin() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center p-1 rounded-xl bg-[#EAEFEC] dark:bg-[#141E1B] border border-[#DCE7E2] dark:border-[#253630]">
-            <button
-              type="button"
-              onClick={() => setActiveTab('users')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                activeTab === 'users'
-                  ? 'bg-white dark:bg-[#21352E] text-[#1F2E29] dark:text-[#E7F0EC] shadow-xs'
-                  : 'text-[#5E746C] dark:text-[#8CA49A] hover:text-[#1F2E29] dark:hover:text-[#E7F0EC]'
-              }`}
-            >
-              Tài khoản
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('logs')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                activeTab === 'logs'
-                  ? 'bg-white dark:bg-[#21352E] text-[#1F2E29] dark:text-[#E7F0EC] shadow-xs'
-                  : 'text-[#5E746C] dark:text-[#8CA49A] hover:text-[#1F2E29] dark:hover:text-[#E7F0EC]'
-              }`}
-            >
-              Nhật ký
-            </button>
+          <div className="inline-flex flex-wrap items-center gap-0.5 p-1 rounded-xl bg-[#EAEFEC] dark:bg-[#141E1B] border border-[#DCE7E2] dark:border-[#253630]">
+            {[
+              { id: 'users', label: 'Tài khoản' },
+              { id: 'rankings', label: 'Xếp hạng' },
+              { id: 'feedbacks', label: 'Góp ý', badge: overview?.unreadFeedbacks || 0 },
+              { id: 'announcements', label: 'Thông báo' },
+              { id: 'logs', label: 'Nhật ký' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  activeTab === t.id
+                    ? 'bg-white dark:bg-[#21352E] text-[#1F2E29] dark:text-[#E7F0EC] shadow-xs'
+                    : 'text-[#5E746C] dark:text-[#8CA49A] hover:text-[#1F2E29] dark:hover:text-[#E7F0EC]'
+                }`}
+              >
+                {t.label}
+                {t.badge > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#D93838] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                    {t.badge > 9 ? '9+' : t.badge}
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
 
           {activeTab === 'users' && users.length > 0 && (
@@ -711,6 +764,34 @@ export default function Admin() {
             </div>
           )}
         </>
+      ) : activeTab === 'rankings' ? (
+        <AdminRankingsTab
+          rankings={rankings}
+          loading={loadingRankings}
+          onOpenUser={openUserDetail}
+        />
+      ) : activeTab === 'feedbacks' ? (
+        <AdminFeedbacksTab
+          feedbackData={feedbackData}
+          loading={loadingFeedbacks}
+          statusFilter={fbStatusFilter}
+          ratingFilter={fbRatingFilter}
+          onChangeStatusFilter={setFbStatusFilter}
+          onChangeRatingFilter={setFbRatingFilter}
+          onRefresh={() => {
+            loadOverview()
+            loadFeedbacks()
+          }}
+        />
+      ) : activeTab === 'announcements' ? (
+        <AdminAnnouncementsTab
+          announcementData={announcementData}
+          loading={loadingAnnouncements}
+          onRefresh={() => {
+            loadOverview()
+            loadAnnouncements()
+          }}
+        />
       ) : (
         /* Tab Nhật ký thao tác */
         <div className="ledger-card rounded-2xl overflow-hidden">

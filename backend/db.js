@@ -292,6 +292,57 @@ function initDb() {
       ON admin_audit_logs(created_at DESC)
     `)
 
+    // 8. Bảng feedbacks: lưu góp ý và đánh giá 1-5 sao của người dùng gửi lên chủ dự án
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS feedbacks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+        category TEXT NOT NULL DEFAULT 'general',
+        content TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'unread' CHECK(status IN ('unread', 'read')),
+        admin_reply TEXT DEFAULT '',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      )
+    `)
+
+    await db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_feedbacks_status_created
+      ON feedbacks(status, created_at DESC)
+    `)
+
+    // 9. Bảng announcements: lưu thông báo cập nhật / tính năng mới do Admin đăng cho toàn bộ người dùng
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS announcements (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        admin_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL,
+        type TEXT NOT NULL DEFAULT 'feature' CHECK(type IN ('feature', 'update', 'notice')),
+        version TEXT DEFAULT '',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (admin_id) REFERENCES users(id) ON DELETE CASCADE
+      )
+    `)
+
+    await db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_announcements_created
+      ON announcements(created_at DESC)
+    `)
+
+    // 10. Bảng announcement_reads: lưu dấu đã đọc từng thông báo theo từng user để hiện đúng số trên chuông thông báo
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS announcement_reads (
+        user_id INTEGER NOT NULL,
+        announcement_id INTEGER NOT NULL,
+        read_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, announcement_id),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (announcement_id) REFERENCES announcements(id) ON DELETE CASCADE
+      )
+    `)
+
     // === 3. Migration an toàn cho cơ sở dữ liệu cũ ===
     await ensureColumn('users', 'token_version', 'INTEGER NOT NULL DEFAULT 0')
     await ensureColumn('users', 'cycle_start_day', 'INTEGER NOT NULL DEFAULT 1')

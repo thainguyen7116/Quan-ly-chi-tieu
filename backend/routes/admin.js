@@ -117,12 +117,22 @@ router.get('/overview', async (req, res, next) => {
       )
       .get()
 
-    // Bước 2: Đếm tổng số lượng ví, giao dịch và ngân sách hiện có trên toàn hệ thống
+    // Bước 2: Đếm tổng số lượng ví, giao dịch, ngân sách, góp ý & thông báo trên toàn hệ thống
     const totalWallets = (await db.prepare('SELECT COUNT(*) AS count FROM wallets').get()).count
     const totalTransactions = (await db.prepare('SELECT COUNT(*) AS count FROM transactions').get()).count
     const totalBudgets = (await db.prepare('SELECT COUNT(*) AS count FROM budgets').get()).count
+    const feedbackStats = await db
+      .prepare(
+        `SELECT
+          COUNT(*) AS totalFeedbacks,
+          SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END) AS unreadFeedbacks,
+          AVG(rating) AS avgRating
+         FROM feedbacks`
+      )
+      .get()
+    const totalAnnouncements = (await db.prepare('SELECT COUNT(*) AS count FROM announcements').get()).count
 
-    // Bước 3: Ép kiểu Number an toàn (phòng SUM trả về null khi bảng users rỗng) rồi trả JSON cho dashboard Admin
+    // Bước 3: Ép kiểu Number an toàn (phòng SUM trả về null khi bảng rỗng) rồi trả JSON cho dashboard Admin
     res.json({
       success: true,
       data: {
@@ -136,6 +146,10 @@ router.get('/overview', async (req, res, next) => {
         totalWallets: Number(totalWallets || 0),
         totalTransactions: Number(totalTransactions || 0),
         totalBudgets: Number(totalBudgets || 0),
+        totalFeedbacks: Number(feedbackStats?.totalFeedbacks || 0),
+        unreadFeedbacks: Number(feedbackStats?.unreadFeedbacks || 0),
+        avgRating: feedbackStats?.avgRating ? Math.round(Number(feedbackStats.avgRating) * 10) / 10 : 0,
+        totalAnnouncements: Number(totalAnnouncements || 0),
       },
     })
   } catch (err) {
@@ -544,6 +558,347 @@ router.get('/audit-logs', async (req, res, next) => {
 
     // Bước 3: Trả danh sách nhật ký về giao diện quản trị
     res.json({ success: true, data: logs })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// ============================================================================
+// 10. QUẢN LÝ GÓP Ý & ĐÁNH GIÁ 1-5 SAO (/api/admin/feedbacks)
+// ============================================================================
+const updateFeedbackSchema = z.object({
+  status: z.enum(['unread', 'read']).optional(),
+  admin_reply: z.string().trim().max(1000, 'Phản hồi tối đa 1000 ký tự').optional(),
+})
+
+// Lấy danh sách góp ý/đánh giá kèm thống kê điểm sao trung bình và phân bổ 1-5 sao
+router.get('/feedbacks', async (req, res, next) => {
+  try {
+    const status = String(req.query.status || '').trim()
+    const rating = parseInt(req.query.rating, 10)
+    const conditions = []
+    const params = []
+
+    if (status === 'unread' || status === 'read') {
+      conditions.push('f.status = ?')
+      params.push(status)
+    }
+    if (rating >= 1 && rating <= 5) {
+      conditions.push('f.rating = ?')
+      params.push(rating)
+    }
+
+    const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+
+    const feedbacks = await db
+      .prepare(
+        `SELECT
+           f.id,
+           f.user_id,
+           f.rating,
+           f.category,
+           f.content,
+           f.status,
+           f.admin_reply,
+           f.created_at,
+           u.full_name AS user_name,
+           u.email AS user_email,
+           u.avatar AS user_avatar
+         FROM feedbacks f
+         LEFT JOIN users u ON u.id = f.user_id
+         ${whereSql}
+         ORDER BY CASE WHEN f.status = 'unread' THEN 0 ELSE 1 END ASC, f.id DESC
+         LIMIT 100`
+      )
+      .all(...params)
+
+    const statsRow = await db
+      .prepare(
+        `SELECT
+           COUNT(*) AS total,
+           SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END) AS unread,
+           AVG(rating) AS avgRating,
+           SUM(CASE WHEN rating = 5 THEN 1 ELSE 0 END) AS r5,
+           SUM(CASE WHEN rating = 4 THEN 1 ELSE 0 END) AS r4,
+           SUM(CASE WHEN rating = 3 THEN 1 ELSE 0 END) AS r3,
+           SUM(CASE WHEN rating = 2 THEN 1 ELSE 0 END) AS r2,
+           SUM(CASE WHEN rating = 1 THEN 1 ELSE 0 END) AS r1
+         FROM feedbacks`
+      )
+      .get()
+
+    res.json({
+      success: true,
+      data: {
+        feedbacks,
+        stats: {
+          total: Number(statsRow?.total || 0),
+          unread: Number(statsRow?.unread || 0),
+          avgRating: statsRow?.avgRating ? Math.round(Number(statsRow.avgRating) * 10) / 10 : 0,
+          distribution: {
+            5: Number(statsRow?.r5 || 0),
+            4: Number(statsRow?.r4 || 0),
+            3: Number(statsRow?.r3 || 0),
+            2: Number(statsRow?.r2 || 0),
+            1: Number(statsRow?.r1 || 0),
+          },
+        },
+      },
+    })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// Đánh dấu tất cả góp ý là đã xem (đặt trước /:id)
+router.post('/feedbacks/mark-all-read', async (req, res, next) => {
+  try {
+    await db.prepare("UPDATE feedbacks SET status = 'read' WHERE status = 'unread'").run()
+    res.json({ success: true, message: 'Đã đánh dấu xem tất cả góp ý' })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// Đánh dấu đã xem hoặc gửi phản hồi tới 1 góp ý cụ thể
+router.patch('/feedbacks/:id', validate(updateFeedbackSchema), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id)
+    const row = await db
+      .prepare(
+        `SELECT f.*, u.email AS user_email
+         FROM feedbacks f
+         LEFT JOIN users u ON u.id = f.user_id
+         WHERE f.id = ?`
+      )
+      .get(id)
+
+    if (!row) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy góp ý' })
+    }
+
+    const nextStatus = req.body.status || 'read'
+    const nextReply = req.body.admin_reply !== undefined ? req.body.admin_reply : row.admin_reply
+
+    await runTransaction(async () => {
+      await db
+        .prepare('UPDATE feedbacks SET status = ?, admin_reply = ? WHERE id = ?')
+        .run(nextStatus, nextReply, id)
+      if (req.body.admin_reply !== undefined && req.body.admin_reply.trim()) {
+        await logAdminAction(
+          req.user.id,
+          { id: row.user_id, email: row.user_email },
+          'reply_feedback',
+          `Phản hồi đánh giá ${row.rating}★`
+        )
+      }
+    })
+
+    const updated = await db.prepare('SELECT * FROM feedbacks WHERE id = ?').get(id)
+    res.json({
+      success: true,
+      message: req.body.admin_reply !== undefined ? 'Đã gửi phản hồi góp ý' : 'Đã cập nhật trạng thái góp ý',
+      data: updated,
+    })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// Xóa góp ý
+router.delete('/feedbacks/:id', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id)
+    const row = await db.prepare('SELECT id FROM feedbacks WHERE id = ?').get(id)
+    if (!row) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy góp ý' })
+    }
+    await db.prepare('DELETE FROM feedbacks WHERE id = ?').run(id)
+    res.json({ success: true, message: 'Đã xóa góp ý' })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// ============================================================================
+// 11. BẢNG XẾP HẠNG (RANK) USER DÙNG WEB NHIỀU NHẤT (/api/admin/rankings)
+// ============================================================================
+function getRankTier(score, txCount) {
+  if (score >= 300 || txCount >= 25) return { key: 'diamond', label: 'Kim Cương' }
+  if (score >= 150 || txCount >= 12) return { key: 'gold', label: 'Vàng' }
+  if (score >= 70 || txCount >= 5) return { key: 'silver', label: 'Bạc' }
+  if (score >= 20 || txCount >= 1) return { key: 'bronze', label: 'Đồng' }
+  return { key: 'starter', label: 'Tân thủ' }
+}
+
+router.get('/rankings', async (req, res, next) => {
+  try {
+    // Tổng hợp tần suất sử dụng thực tế của từng tài khoản trên toàn hệ thống
+    const rows = await db
+      .prepare(
+        `SELECT
+           u.id,
+           u.full_name,
+           u.email,
+           u.avatar,
+           u.role,
+           u.status,
+           u.created_at,
+           u.last_login_at,
+           (SELECT COUNT(*) FROM transactions t WHERE t.user_id = u.id) AS transaction_count,
+           (SELECT COUNT(*) FROM transactions t WHERE t.user_id = u.id AND date(t.transaction_date) >= date('now', '-30 days')) AS tx_30d_count,
+           (SELECT COUNT(DISTINCT t.transaction_date) FROM transactions t WHERE t.user_id = u.id) AS active_days,
+           (SELECT COUNT(*) FROM budgets b WHERE b.user_id = u.id) AS budget_count,
+           (SELECT COUNT(*) FROM wallets w WHERE w.user_id = u.id) AS wallet_count,
+           (SELECT COUNT(*) FROM feedbacks f WHERE f.user_id = u.id) AS feedback_count
+         FROM users u`
+      )
+      .all()
+
+    // Tính điểm hoạt động minh bạch: ưu tiên số giao dịch, số ngày ghi chép đều đặn, ngân sách và ví
+    const ranked = rows
+      .map((u) => {
+        const txCount = Number(u.transaction_count || 0)
+        const tx30d = Number(u.tx_30d_count || 0)
+        const activeDays = Number(u.active_days || 0)
+        const budgetCount = Number(u.budget_count || 0)
+        const walletCount = Number(u.wallet_count || 0)
+        const activityScore = txCount * 10 + activeDays * 15 + budgetCount * 12 + walletCount * 5
+        const tier = getRankTier(activityScore, txCount)
+
+        return {
+          ...u,
+          transaction_count: txCount,
+          tx_30d_count: tx30d,
+          active_days: activeDays,
+          budget_count: budgetCount,
+          wallet_count: walletCount,
+          activity_score: activityScore,
+          rank_tier: tier.key,
+          rank_label: tier.label,
+        }
+      })
+      .sort((a, b) => {
+        if (b.activity_score !== a.activity_score) return b.activity_score - a.activity_score
+        if (b.transaction_count !== a.transaction_count) return b.transaction_count - a.transaction_count
+        return a.id - b.id
+      })
+      .map((u, idx) => ({ ...u, rank: idx + 1 }))
+
+    res.json({ success: true, data: ranked })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// ============================================================================
+// 12. QUẢN LÝ THÔNG BÁO CẬP NHẬT / TÍNH NĂNG MỚI (/api/admin/announcements)
+// ============================================================================
+const createAnnouncementSchema = z.object({
+  title: z
+    .string({ message: 'Vui lòng nhập tiêu đề thông báo' })
+    .trim()
+    .min(3, 'Tiêu đề tối thiểu 3 ký tự')
+    .max(120, 'Tiêu đề tối đa 120 ký tự'),
+  content: z
+    .string({ message: 'Vui lòng nhập nội dung thông báo' })
+    .trim()
+    .min(5, 'Nội dung tối thiểu 5 ký tự')
+    .max(2000, 'Nội dung tối đa 2000 ký tự'),
+  type: z.enum(['feature', 'update', 'notice']).optional().default('feature'),
+  version: z.string().trim().max(30, 'Phiên bản tối đa 30 ký tự').optional().default(''),
+})
+
+// Danh sách thông báo đã đăng kèm số lượt người dùng đã đọc
+router.get('/announcements', async (req, res, next) => {
+  try {
+    const totalUsers = (await db.prepare('SELECT COUNT(*) AS count FROM users').get()).count
+    const items = await db
+      .prepare(
+        `SELECT
+           a.id,
+           a.title,
+           a.content,
+           a.type,
+           a.version,
+           a.created_at,
+           u.full_name AS author_name,
+           (SELECT COUNT(*) FROM announcement_reads r WHERE r.announcement_id = a.id) AS read_count
+         FROM announcements a
+         LEFT JOIN users u ON u.id = a.admin_id
+         ORDER BY a.id DESC
+         LIMIT 50`
+      )
+      .all()
+
+    res.json({
+      success: true,
+      data: {
+        announcements: items.map((item) => ({
+          ...item,
+          read_count: Number(item.read_count || 0),
+        })),
+        totalUsers: Number(totalUsers || 0),
+      },
+    })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// Đăng thông báo cập nhật / tính năng mới cho toàn bộ người dùng
+router.post('/announcements', validate(createAnnouncementSchema), async (req, res, next) => {
+  try {
+    const { title, content, type, version } = req.body
+
+    const createdId = await runTransaction(async () => {
+      const insertRes = await db
+        .prepare(
+          `INSERT INTO announcements (admin_id, title, content, type, version)
+           VALUES (?, ?, ?, ?, ?)`
+        )
+        .run(req.user.id, title, content, type, version)
+
+      await logAdminAction(
+        req.user.id,
+        { id: null, email: 'Tất cả người dùng' },
+        'publish_announcement',
+        `Đăng thông báo: ${title}`
+      )
+      return insertRes.lastInsertRowid
+    })
+
+    const created = await db.prepare('SELECT * FROM announcements WHERE id = ?').get(createdId)
+    res.status(201).json({
+      success: true,
+      message: 'Đã đăng thông báo tới tất cả người dùng',
+      data: created,
+    })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// Xóa thông báo
+router.delete('/announcements/:id', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id)
+    const row = await db.prepare('SELECT id, title FROM announcements WHERE id = ?').get(id)
+    if (!row) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy thông báo' })
+    }
+
+    await runTransaction(async () => {
+      await db.prepare('DELETE FROM announcements WHERE id = ?').run(id)
+      await logAdminAction(
+        req.user.id,
+        { id: null, email: 'Tất cả người dùng' },
+        'delete_announcement',
+        `Xóa thông báo: ${row.title}`
+      )
+    })
+
+    res.json({ success: true, message: 'Đã xóa thông báo' })
   } catch (err) {
     next(err)
   }

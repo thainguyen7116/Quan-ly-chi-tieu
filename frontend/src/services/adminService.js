@@ -34,4 +34,31 @@ export const adminService = {
   // Lấy nhật ký thao tác quản trị gần nhất (mặc định 40 bản ghi)
   getAuditLogs: (limit = 40) =>
     api.get('/admin/audit-logs', { params: { limit } }).then((res) => res.data.data),
+
+  // === Góp ý & Đánh giá 1-5 sao ===
+  getFeedbacks: (params = {}) =>
+    api.get('/admin/feedbacks', { params }).then((res) => res.data.data),
+
+  updateFeedback: (id, payload) =>
+    api.patch(`/admin/feedbacks/${id}`, payload).then((res) => res.data),
+
+  markAllFeedbacksRead: () =>
+    api.post('/admin/feedbacks/mark-all-read').then((res) => res.data),
+
+  deleteFeedback: (id) =>
+    api.delete(`/admin/feedbacks/${id}`).then((res) => res.data),
+
+  // === Bảng xếp hạng (Rank) user hoạt động nhiều nhất ===
+  getRankings: () =>
+    api.get('/admin/rankings').then((res) => res.data.data),
+
+  // === Thông báo cập nhật / tính năng mới cho toàn bộ người dùng ===
+  getAnnouncements: () =>
+    api.get('/admin/announcements').then((res) => res.data.data),
+
+  createAnnouncement: (payload) =>
+    api.post('/admin/announcements', payload).then((res) => res.data),
+
+  deleteAnnouncement: (id) =>
+    api.delete(`/admin/announcements/${id}`).then((res) => res.data),
 }

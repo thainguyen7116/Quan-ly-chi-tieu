@@ -16,9 +16,9 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Camera, Moon, Smartphone, Sun, X } from 'lucide-react'
+import { Camera, Moon, Smartphone, Star, Sun, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
 import { usePwaInstall } from '../hooks/usePwaInstall'
@@ -43,6 +43,7 @@ export default function Settings() {
   const { user, logout, updateUser } = useAuth()
   const { theme, setThemeMode } = useTheme()
   const { isStandalone } = usePwaInstall()
+  const { openFeedbackModal } = useOutletContext()
   const navigate = useNavigate()
 
   const [showInstallModal, setShowInstallModal] = useState(false)
@@ -626,6 +627,26 @@ export default function Settings() {
             ) : (
               <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7] shrink-0">→</span>
             )}
+          </button>
+
+          {/* Mục mở nhanh hộp thoại Góp ý & Đánh giá 1-5 sao */}
+          <button
+            type="button"
+            onClick={openFeedbackModal}
+            className="w-full text-left flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] hover:bg-[#E8F7EF] dark:hover:bg-[#1F352E] border border-[#DCECE3] dark:border-[#253630] transition"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-500 flex items-center justify-center shrink-0">
+                <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">Góp ý & Đánh giá (1–5 sao)</p>
+                <p className="text-xs text-[#6B8074] dark:text-[#93ABA1]">
+                  Gửi nhận xét, báo lỗi hoặc đề xuất tính năng mới cho chủ dự án
+                </p>
+              </div>
+            </div>
+            <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7] shrink-0">→</span>
           </button>
         </div>
       </div>
