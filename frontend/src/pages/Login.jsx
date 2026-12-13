@@ -11,8 +11,11 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
+import { Smartphone } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { usePwaInstall } from '../hooks/usePwaInstall'
 import AuthShell from '../components/AuthShell'
+import InstallAppModal from '../components/InstallAppModal'
 import { EyeGlyph } from '../components/ui/RevealableMoney'
 
 export default function Login() {
@@ -20,15 +23,17 @@ export default function Login() {
   // CONTEXT & STATE FORM ĐĂNG NHẬP
   // ==========================================================================
 
-  // Lấy thông tin user hiện tại và hàm login từ AuthContext
+  // Lấy thông tin user hiện tại, hàm login và trạng thái cài đặt PWA
   const { user, login } = useAuth()
+  const { isStandalone } = usePwaInstall()
   const navigate = useNavigate()
 
-  // Giá trị ô nhập email, mật khẩu, cờ hiện/ẩn mật khẩu và trạng thái đang gửi yêu cầu
+  // Giá trị ô nhập email, mật khẩu, cờ hiện/ẩn mật khẩu, hộp thoại cài App và trạng thái đang gửi yêu cầu
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [showInstallModal, setShowInstallModal] = useState(false)
 
   // Nếu người dùng đã đăng nhập sẵn -> điều hướng ngay vào trang Tổng quan (không cho vào lại /login)
   if (user) return <Navigate to="/" replace />
@@ -62,13 +67,25 @@ export default function Login() {
       title="Đăng nhập"
       subtitle="Truy cập sổ thu chi cá nhân của bạn"
       footer={
-        /* Liên kết chuyển sang trang đăng ký cho người dùng mới */
-        <p className="text-center text-sm text-[#5E746C] dark:text-[#93ABA1]">
-          Chưa có tài khoản?{' '}
-          <Link to="/register" className="font-bold text-[#2D7A63] dark:text-[#5CC9A7] hover:underline">
-            Đăng ký ngay
-          </Link>
-        </p>
+        /* Liên kết đăng ký và nút mở hướng dẫn cài ứng dụng ra màn hình chính (ẩn khi đã mở bằng App) */
+        <div className="space-y-3 text-center">
+          <p className="text-sm text-[#5E746C] dark:text-[#93ABA1]">
+            Chưa có tài khoản?{' '}
+            <Link to="/register" className="font-bold text-[#2D7A63] dark:text-[#5CC9A7] hover:underline">
+              Đăng ký ngay
+            </Link>
+          </p>
+          {!isStandalone && (
+            <button
+              type="button"
+              onClick={() => setShowInstallModal(true)}
+              className="w-full py-2.5 px-3 rounded-xl border border-[#DCE7E2] dark:border-[#253630] bg-[#F6F9F8] dark:bg-[#192622] hover:bg-[#EAF3F0] dark:hover:bg-[#1F352E] text-xs font-semibold text-[#236350] dark:text-[#6EE7B7] inline-flex items-center justify-center gap-1.5 transition"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              Cài đặt thành ứng dụng trên điện thoại / máy tính
+            </button>
+          )}
+        </div>
       }
     >
       {/* Form nhập Email & Mật khẩu */}
@@ -124,6 +141,9 @@ export default function Login() {
           {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
         </button>
       </form>
+
+      {/* Hộp thoại cài đặt ứng dụng PWA (1 chạm Android/PC hoặc 3 bước Safari iOS) */}
+      <InstallAppModal isOpen={showInstallModal} onClose={() => setShowInstallModal(false)} />
     </AuthShell>
   )
 }

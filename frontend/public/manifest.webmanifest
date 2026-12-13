@@ -1,0 +1,47 @@
+{
+  "name": "Sổ Chi Tiêu — Quản lý tài chính cá nhân",
+  "short_name": "Sổ Chi Tiêu",
+  "description": "Ghi chép thu chi, quản lý nhiều ví tiền và theo dõi ngân sách tháng đơn giản mỗi ngày.",
+  "lang": "vi",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#2D7A63",
+  "background_color": "#F6F8F7",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Sổ giao dịch",
+      "short_name": "Giao dịch",
+      "url": "/transactions",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Ngân sách tháng",
+      "short_name": "Ngân sách",
+      "url": "/budgets",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

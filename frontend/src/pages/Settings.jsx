@@ -18,13 +18,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Camera, Moon, Sun, X } from 'lucide-react'
+import { Camera, Moon, Smartphone, Sun, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
+import { usePwaInstall } from '../hooks/usePwaInstall'
 import { authService } from '../services/authService'
 import { EyeGlyph } from '../components/ui/RevealableMoney'
 import UserAvatar from '../components/ui/UserAvatar'
 import AvatarCropModal from '../components/AvatarCropModal'
+import InstallAppModal from '../components/InstallAppModal'
 
 // ============================================================================
 // HẰNG SỐ GIỚI HẠN DUNG LƯỢNG ẢNH GỐC TRƯỚC KHI CẮT
@@ -37,10 +39,13 @@ export default function Settings() {
   // CONTEXT, STATE & REF
   // ==========================================================================
 
-  // Lấy thông tin user, hàm đăng xuất/cập nhật user, chế độ theme và điều hướng
+  // Lấy thông tin user, hàm đăng xuất/cập nhật user, chế độ theme, trạng thái PWA và điều hướng
   const { user, logout, updateUser } = useAuth()
   const { theme, setThemeMode } = useTheme()
+  const { isStandalone } = usePwaInstall()
   const navigate = useNavigate()
+
+  const [showInstallModal, setShowInstallModal] = useState(false)
 
   // Nhóm ref/state cho luồng ảnh đại diện: chọn file -> cắt ảnh -> tải lên -> xem phóng to (Lightbox)
   const fileInputRef = useRef(null)
@@ -591,6 +596,37 @@ export default function Settings() {
             </div>
             <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7]">→</span>
           </Link>
+
+          {/* Mục cài đặt web thành ứng dụng (PWA) trên điện thoại / máy tính */}
+          <button
+            type="button"
+            disabled={isStandalone}
+            onClick={() => setShowInstallModal(true)}
+            className="w-full text-left flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] hover:bg-[#E8F7EF] dark:hover:bg-[#1F352E] border border-[#DCECE3] dark:border-[#253630] transition disabled:opacity-75 disabled:cursor-default"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg bg-[#EAF3F0] dark:bg-[#183028] text-[#2D7A63] dark:text-[#5CC9A7] flex items-center justify-center shrink-0">
+                <Smartphone className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">
+                  Cài đặt thành ứng dụng (App)
+                </p>
+                <p className="text-xs text-[#6B8074] dark:text-[#93ABA1]">
+                  {isStandalone
+                    ? 'Bạn đang sử dụng phiên bản ứng dụng toàn màn hình'
+                    : 'Thêm ra màn hình chính iPhone, Android hoặc máy tính'}
+                </p>
+              </div>
+            </div>
+            {isStandalone ? (
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#EAF3F0] dark:bg-[#183028] text-[#236350] dark:text-[#6EE7B7] shrink-0">
+                Đã cài
+              </span>
+            ) : (
+              <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7] shrink-0">→</span>
+            )}
+          </button>
         </div>
       </div>
 
@@ -674,6 +710,9 @@ export default function Settings() {
           )}
         </div>
       </div>
+
+      {/* Modal hướng dẫn & kích hoạt cài đặt App (PWA) */}
+      <InstallAppModal isOpen={showInstallModal} onClose={() => setShowInstallModal(false)} />
 
       {/* Modal cắt & thu phóng ảnh đại diện */}
       <AvatarCropModal

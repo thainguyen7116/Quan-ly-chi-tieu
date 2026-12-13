@@ -15,3 +15,10 @@ createRoot(document.getElementById('root')).render(
     <App />
   </StrictMode>
 )
+
+// Đăng ký Service Worker ở bản production để hỗ trợ cài đặt ứng dụng PWA (standalone) trên điện thoại & máy tính
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {})
+  })
+}
