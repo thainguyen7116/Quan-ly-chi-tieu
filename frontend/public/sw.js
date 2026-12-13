@@ -9,7 +9,7 @@
  *  - Cache-First cho file tĩnh đã gắn hash (`/assets/*`), icon và ảnh hướng dẫn (`/guide/*`) để mở trang cực nhanh.
  */
 
-const CACHE_NAME = 'so-chi-tieu-pwa-v3'
+const CACHE_NAME = 'so-chi-tieu-pwa-v4'
 const APP_SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/apple-touch-icon.png', '/icons/icon-192.png']
 
 // Bước 1: Khi cài Service Worker -> cache trước các tài nguyên tĩnh cơ bản và kích hoạt ngay
