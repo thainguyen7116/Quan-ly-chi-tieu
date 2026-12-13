@@ -343,9 +343,9 @@ export default function Settings() {
         </div>
       </div>
 
-      {/* 1. Hồ sơ cá nhân (ảnh đại diện + họ tên) & Form Đổi mật khẩu */}
+      {/* Hàng 1: 1. Thông tin cá nhân  +  2. Quản lý nhanh (đưa Hướng dẫn & Góp ý lên đầu cho dễ thấy) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Form cập nhật thông tin cá nhân & ảnh đại diện */}
+        {/* 1. Form cập nhật thông tin cá nhân & ảnh đại diện */}
         <form onSubmit={handleUpdateProfile} className="ledger-card p-5 rounded-2xl space-y-4">
           <h3 className="text-lg font-bold text-[#182920] dark:text-[#E7F0EC] pb-2.5 border-b border-[#ECF4EF] dark:border-[#1E2D28]">
             Thông tin cá nhân
@@ -456,7 +456,178 @@ export default function Settings() {
           </button>
         </form>
 
-        {/* Form đổi mật khẩu kèm nút ẩn/hiện đồng bộ cả 3 trường */}
+        {/* 2. Quản lý nhanh — làm nổi bật Hướng dẫn sử dụng (có ngón tay chỉ) và Góp ý 1–5 sao */}
+        <div className="ledger-card p-5 rounded-2xl space-y-3">
+          <h3 className="text-lg font-bold text-[#182920] dark:text-[#E7F0EC] pb-2.5 border-b border-[#ECF4EF] dark:border-[#1E2D28]">
+            Quản lý nhanh
+          </h3>
+
+          {/* Mục nổi bật 1: Hướng dẫn sử dụng cho người mới kèm biểu tượng ngón tay chỉ */}
+          <Link
+            to="/guide"
+            className="group relative flex items-center justify-between gap-3 p-3.5 rounded-xl bg-gradient-to-r from-[#EAF5F0] to-[#F3FAF7] dark:from-[#173229] dark:to-[#152620] hover:from-[#DFEFE8] hover:to-[#EAF5F0] dark:hover:from-[#1C3D32] dark:hover:to-[#183028] border-2 border-[#2D7A63]/55 dark:border-[#5CC9A7]/50 shadow-xs transition"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#2D7A63] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <BookOpen className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="animate-nudge-x text-base leading-none" aria-hidden="true">
+                    👉
+                  </span>
+                  <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">Hướng dẫn sử dụng</p>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#2D7A63] text-white">
+                    Nên xem
+                  </span>
+                </div>
+                <p className="text-xs text-[#3F5C52] dark:text-[#A8C4B9] mt-0.5">
+                  Cách dùng từng mục có hình khoanh đỏ &amp; ví dụ thực tế
+                </p>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-lg bg-[#2D7A63] group-hover:bg-[#236350] text-white text-xs font-bold shrink-0 transition">
+              Xem →
+            </span>
+          </Link>
+
+          {/* Mục nổi bật 2: Góp ý & Đánh giá 1–5 sao */}
+          <button
+            type="button"
+            onClick={openFeedbackModal}
+            className="w-full text-left flex items-center justify-between gap-3 p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/25 hover:bg-amber-100/70 dark:hover:bg-amber-950/40 border border-amber-300/80 dark:border-amber-800/60 transition"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-amber-400/20 dark:bg-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
+                <Star className="w-5 h-5 fill-amber-400 text-amber-500" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">Góp ý &amp; Đánh giá</p>
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-300">
+                    1–5★
+                  </span>
+                </div>
+                <p className="text-xs text-[#6B5A3B] dark:text-[#D5C39C] mt-0.5">
+                  Chấm sao, báo lỗi hoặc đề xuất tính năng mới cho chủ dự án
+                </p>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-bold shrink-0">
+              Gửi →
+            </span>
+          </button>
+
+          {/* Mục 3: Cài đặt web thành ứng dụng (PWA) trên điện thoại / máy tính */}
+          <button
+            type="button"
+            disabled={isStandalone}
+            onClick={() => setShowInstallModal(true)}
+            className="w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] hover:bg-[#E8F7EF] dark:hover:bg-[#1F352E] border border-[#DCECE3] dark:border-[#253630] transition disabled:opacity-75 disabled:cursor-default"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg bg-[#EAF3F0] dark:bg-[#183028] text-[#2D7A63] dark:text-[#5CC9A7] flex items-center justify-center shrink-0">
+                <Smartphone className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">
+                  Cài đặt thành ứng dụng (App)
+                </p>
+                <p className="text-xs text-[#6B8074] dark:text-[#93ABA1]">
+                  {isStandalone
+                    ? 'Đang mở bằng ứng dụng toàn màn hình'
+                    : 'Thêm ra màn hình chính iPhone, Android hoặc PC'}
+                </p>
+              </div>
+            </div>
+            {isStandalone ? (
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#EAF3F0] dark:bg-[#183028] text-[#236350] dark:text-[#6EE7B7] shrink-0">
+                Đã cài
+              </span>
+            ) : (
+              <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7] shrink-0">→</span>
+            )}
+          </button>
+
+          {/* Mục 4 & 5: Lối tắt Danh mục & Ví tiền xếp 2 cột gọn gàng */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+            <Link
+              to="/categories"
+              className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] hover:bg-[#E8F7EF] dark:hover:bg-[#1F352E] border border-[#DCECE3] dark:border-[#253630] transition"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC] truncate">Danh mục thu chi</p>
+                <p className="text-[11px] text-[#6B8074] dark:text-[#93ABA1] truncate">Thêm, sửa danh mục</p>
+              </div>
+              <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7] shrink-0">→</span>
+            </Link>
+
+            <Link
+              to="/wallets"
+              className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] hover:bg-[#E8F7EF] dark:hover:bg-[#1F352E] border border-[#DCECE3] dark:border-[#253630] transition"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC] truncate">Ví &amp; Nguồn tiền</p>
+                <p className="text-[11px] text-[#6B8074] dark:text-[#93ABA1] truncate">Tiền mặt, ngân hàng</p>
+              </div>
+              <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7] shrink-0">→</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* Hàng 2: 3. Tùy chọn chu kỳ & tiền tệ  +  4. Đổi mật khẩu */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* 3. Thẻ cấu hình ngày bắt đầu chu kỳ lương (1..28) và đơn vị tiền tệ */}
+        <div className="ledger-card p-5 rounded-2xl space-y-4">
+          <h3 className="text-lg font-bold text-[#182920] dark:text-[#E7F0EC] pb-2.5 border-b border-[#ECF4EF] dark:border-[#1E2D28]">
+            Tùy chọn chu kỳ &amp; tiền tệ
+          </h3>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-[#5A7063] dark:text-[#93ABA1] uppercase tracking-wider mb-1">
+                Ngày bắt đầu chu kỳ lương
+              </label>
+              <select
+                value={cycleStartDay}
+                onChange={(e) => setCycleStartDay(Number(e.target.value))}
+                className="w-full px-3 py-2.5 rounded-xl border border-[#D4E6DC] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#182920] dark:text-[#E7F0EC] focus:outline-none focus:border-[#10935A]"
+              >
+                {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => (
+                  <option key={day} value={day}>
+                    Ngày {day} hàng tháng
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#5A7063] dark:text-[#93ABA1] uppercase tracking-wider mb-1">
+                Đơn vị tiền tệ
+              </label>
+              <select
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-[#D4E6DC] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#182920] dark:text-[#E7F0EC] focus:outline-none focus:border-[#10935A]"
+              >
+                <option value="VND">VND (₫)</option>
+                <option value="USD">USD ($)</option>
+              </select>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSavePreferences}
+            disabled={savingPrefs}
+            className="px-5 py-2.5 rounded-xl bg-[#2D7A63] hover:bg-[#236350] text-white text-sm font-bold transition disabled:opacity-50"
+          >
+            {savingPrefs ? 'Đang lưu...' : 'Lưu tùy chọn'}
+          </button>
+        </div>
+
+        {/* 4. Form đổi mật khẩu kèm nút ẩn/hiện đồng bộ cả 3 trường */}
         <form onSubmit={handleChangePassword} className="ledger-card p-5 rounded-2xl space-y-4">
           <div className="flex items-center justify-between pb-2.5 border-b border-[#ECF4EF] dark:border-[#1E2D28]">
             <h3 className="text-lg font-bold text-[#182920] dark:text-[#E7F0EC]">Đổi mật khẩu</h3>
@@ -519,158 +690,7 @@ export default function Settings() {
         </form>
       </div>
 
-      {/* 3. Tùy chọn chu kỳ lương & tiền tệ + Lối tắt quản lý nhanh */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Thẻ cấu hình ngày bắt đầu chu kỳ lương (1..28) và đơn vị tiền tệ */}
-        <div className="ledger-card p-5 rounded-2xl space-y-4">
-          <h3 className="text-lg font-bold text-[#182920] dark:text-[#E7F0EC] pb-2.5 border-b border-[#ECF4EF] dark:border-[#1E2D28]">
-            Tùy chọn chu kỳ & tiền tệ
-          </h3>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-[#5A7063] dark:text-[#93ABA1] uppercase tracking-wider mb-1">
-                Ngày bắt đầu chu kỳ lương
-              </label>
-              <select
-                value={cycleStartDay}
-                onChange={(e) => setCycleStartDay(Number(e.target.value))}
-                className="w-full px-3 py-2.5 rounded-xl border border-[#D4E6DC] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#182920] dark:text-[#E7F0EC] focus:outline-none focus:border-[#10935A]"
-              >
-                {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => (
-                  <option key={day} value={day}>
-                    Ngày {day} hàng tháng
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#5A7063] dark:text-[#93ABA1] uppercase tracking-wider mb-1">
-                Đơn vị tiền tệ
-              </label>
-              <select
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-[#D4E6DC] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#182920] dark:text-[#E7F0EC] focus:outline-none focus:border-[#10935A]"
-              >
-                <option value="VND">VND (₫)</option>
-                <option value="USD">USD ($)</option>
-              </select>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleSavePreferences}
-            disabled={savingPrefs}
-            className="px-5 py-2.5 rounded-xl bg-[#2D7A63] hover:bg-[#236350] text-white text-sm font-bold transition disabled:opacity-50"
-          >
-            {savingPrefs ? 'Đang lưu...' : 'Lưu tùy chọn'}
-          </button>
-        </div>
-
-        {/* Thẻ lối tắt đi nhanh sang trang Danh mục và trang Quản lý ví */}
-        <div className="ledger-card p-5 rounded-2xl space-y-3">
-          <h3 className="text-lg font-bold text-[#182920] dark:text-[#E7F0EC] pb-2.5 border-b border-[#ECF4EF] dark:border-[#1E2D28]">
-            Quản lý nhanh
-          </h3>
-
-          <Link
-            to="/categories"
-            className="flex items-center justify-between p-3.5 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] hover:bg-[#E8F7EF] dark:hover:bg-[#1F352E] border border-[#DCECE3] dark:border-[#253630] transition"
-          >
-            <div>
-              <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">Danh mục thu chi</p>
-              <p className="text-xs text-[#6B8074] dark:text-[#93ABA1]">Thêm, sửa hoặc xóa các danh mục cá nhân</p>
-            </div>
-            <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7]">→</span>
-          </Link>
-
-          <Link
-            to="/wallets"
-            className="flex items-center justify-between p-3.5 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] hover:bg-[#E8F7EF] dark:hover:bg-[#1F352E] border border-[#DCECE3] dark:border-[#253630] transition"
-          >
-            <div>
-              <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">Ví & Nguồn tiền</p>
-              <p className="text-xs text-[#6B8074] dark:text-[#93ABA1]">Quản lý tiền mặt, tài khoản ngân hàng và chuyển tiền</p>
-            </div>
-            <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7]">→</span>
-          </Link>
-
-          {/* Mục cài đặt web thành ứng dụng (PWA) trên điện thoại / máy tính */}
-          <button
-            type="button"
-            disabled={isStandalone}
-            onClick={() => setShowInstallModal(true)}
-            className="w-full text-left flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] hover:bg-[#E8F7EF] dark:hover:bg-[#1F352E] border border-[#DCECE3] dark:border-[#253630] transition disabled:opacity-75 disabled:cursor-default"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-[#EAF3F0] dark:bg-[#183028] text-[#2D7A63] dark:text-[#5CC9A7] flex items-center justify-center shrink-0">
-                <Smartphone className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">
-                  Cài đặt thành ứng dụng (App)
-                </p>
-                <p className="text-xs text-[#6B8074] dark:text-[#93ABA1]">
-                  {isStandalone
-                    ? 'Bạn đang sử dụng phiên bản ứng dụng toàn màn hình'
-                    : 'Thêm ra màn hình chính iPhone, Android hoặc máy tính'}
-                </p>
-              </div>
-            </div>
-            {isStandalone ? (
-              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#EAF3F0] dark:bg-[#183028] text-[#236350] dark:text-[#6EE7B7] shrink-0">
-                Đã cài
-              </span>
-            ) : (
-              <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7] shrink-0">→</span>
-            )}
-          </button>
-
-          {/* Mục mở nhanh hộp thoại Góp ý & Đánh giá 1-5 sao */}
-          <button
-            type="button"
-            onClick={openFeedbackModal}
-            className="w-full text-left flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] hover:bg-[#E8F7EF] dark:hover:bg-[#1F352E] border border-[#DCECE3] dark:border-[#253630] transition"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-500 flex items-center justify-center shrink-0">
-                <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">Góp ý & Đánh giá (1–5 sao)</p>
-                <p className="text-xs text-[#6B8074] dark:text-[#93ABA1]">
-                  Gửi nhận xét, báo lỗi hoặc đề xuất tính năng mới cho chủ dự án
-                </p>
-              </div>
-            </div>
-            <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7] shrink-0">→</span>
-          </button>
-
-          {/* Mục chuyển sang trang Hướng dẫn sử dụng chi tiết cho người mới */}
-          <Link
-            to="/guide"
-            className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F4F9F6] dark:bg-[#192622] hover:bg-[#E8F7EF] dark:hover:bg-[#1F352E] border border-[#DCECE3] dark:border-[#253630] transition"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-[#EAF3F0] dark:bg-[#183028] text-[#2D7A63] dark:text-[#5CC9A7] flex items-center justify-center shrink-0">
-                <BookOpen className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-[#182920] dark:text-[#E7F0EC]">Hướng dẫn sử dụng</p>
-                <p className="text-xs text-[#6B8074] dark:text-[#93ABA1]">
-                  Xem cách dùng từng mục kèm hình ảnh minh họa và ví dụ thực tế
-                </p>
-              </div>
-            </div>
-            <span className="text-sm font-bold text-[#2D7A63] dark:text-[#5CC9A7] shrink-0">→</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* 4. Quản lý phiên đăng nhập & Khu vực xóa tài khoản vĩnh viễn */}
+      {/* 5. Quản lý phiên đăng nhập & Khu vực xóa tài khoản vĩnh viễn */}
       <div className="ledger-card p-5 rounded-2xl divide-y divide-[#ECF4EF] dark:divide-[#1E2D28]">
         {/* Mục 4.1: Đăng xuất khỏi tất cả các thiết bị khác nhưng giữ nguyên thiết bị hiện tại */}
         <div className="pb-4 flex flex-wrap items-center justify-between gap-3">

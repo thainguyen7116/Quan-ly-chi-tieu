@@ -69,3 +69,18 @@
 .dark .ledger-card {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
 }
+
+/* Chuyển động nhấp nhẹ sang phải cho biểu tượng ngón tay chỉ dẫn ở mục Hướng dẫn sử dụng */
+@keyframes nudge-x {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+}
+
+.animate-nudge-x {
+  display: inline-block;
+  animation: nudge-x 1.4s ease-in-out infinite;
+}
