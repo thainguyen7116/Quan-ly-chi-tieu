@@ -11,7 +11,8 @@
  *    (bấm vào ảnh bất kỳ để phóng to rõ nét trên cả điện thoại và máy tính).
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -19,10 +20,12 @@ import {
   BookOpen,
   CheckCircle2,
   Lightbulb,
+  RotateCcw,
   Smartphone,
   Star,
   X,
   ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import BrandMark from '../components/ui/BrandMark'
@@ -113,6 +116,300 @@ function ExampleBox({ title = 'Ví dụ thực tế', children }) {
       </p>
       <div className="space-y-1.5 leading-relaxed">{children}</div>
     </div>
+  )
+}
+
+function ImageZoomLightbox({ image, onClose }) {
+  const [scale, setScale] = useState(1)
+  const [offset, setOffset] = useState({ x: 0, y: 0 })
+  const [isDragging, setIsDragging] = useState(false)
+  const stageRef = useRef(null)
+  const imgRef = useRef(null)
+  const gestureRef = useRef({
+    mode: 'none',
+    startX: 0,
+    startY: 0,
+    originX: 0,
+    originY: 0,
+    startDist: 0,
+    startScale: 1,
+    lastTap: 0,
+  })
+
+  // Giới hạn vùng kéo để người dùng xem được hết 4 góc ảnh nhưng không kéo trôi ảnh khỏi màn hình
+  const clampOffset = useCallback((x, y, nextScale) => {
+    if (nextScale <= 1) return { x: 0, y: 0 }
+    const imgEl = imgRef.current
+    const stageEl = stageRef.current
+    const baseW = imgEl ? imgEl.offsetWidth : stageEl?.clientWidth || window.innerWidth
+    const baseH = imgEl ? imgEl.offsetHeight : stageEl?.clientHeight || window.innerHeight
+    const maxX = Math.max(0, (baseW * nextScale - Math.min(baseW, window.innerWidth - 24)) / 2 + 40)
+    const maxY = Math.max(0, (baseH * nextScale - Math.min(baseH, window.innerHeight - 140)) / 2 + 40)
+    return {
+      x: Math.max(-maxX, Math.min(maxX, x)),
+      y: Math.max(-maxY, Math.min(maxY, y)),
+    }
+  }, [])
+
+  const applyScale = useCallback(
+    (next) => {
+      const clamped = Math.max(1, Math.min(4, Math.round(next * 100) / 100))
+      setScale(clamped)
+      setOffset((prev) => clampOffset(prev.x, prev.y, clamped))
+    },
+    [clampOffset]
+  )
+
+  const resetZoom = useCallback(() => {
+    setScale(1)
+    setOffset({ x: 0, y: 0 })
+  }, [])
+
+  // Khóa cuộn nền & hỗ trợ nhấn Escape để đóng hộp xem ảnh
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose()
+      else if (e.key === '+' || e.key === '=') applyScale(scale + 0.5)
+      else if (e.key === '-') applyScale(scale - 0.5)
+      else if (e.key === '0') resetZoom()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [applyScale, onClose, resetZoom, scale])
+
+  // Xử lý cử chỉ cảm ứng trên điện thoại: chụm 2 ngón phóng to/thu nhỏ, chạm đúp để zoom nhanh, kéo 1 ngón để di chuyển ảnh
+  const handleTouchStart = (e) => {
+    const g = gestureRef.current
+    if (e.touches.length === 2) {
+      const [t1, t2] = e.touches
+      g.mode = 'pinch'
+      g.startDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1
+      g.startScale = scale
+      setIsDragging(true)
+      return
+    }
+    if (e.touches.length === 1) {
+      const now = Date.now()
+      const touch = e.touches[0]
+      if (now - g.lastTap < 280) {
+        g.lastTap = 0
+        if (scale > 1.05) {
+          resetZoom()
+        } else {
+          setScale(2.4)
+          setOffset({ x: 0, y: 0 })
+        }
+        return
+      }
+      g.lastTap = now
+      if (scale > 1) {
+        g.mode = 'pan'
+        g.startX = touch.clientX
+        g.startY = touch.clientY
+        g.originX = offset.x
+        g.originY = offset.y
+        setIsDragging(true)
+      }
+    }
+  }
+
+  const handleTouchMove = (e) => {
+    const g = gestureRef.current
+    if (g.mode === 'pinch' && e.touches.length === 2) {
+      const [t1, t2] = e.touches
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY)
+      const nextScale = Math.max(1, Math.min(4, g.startScale * (dist / g.startDist)))
+      setScale(nextScale)
+      setOffset((prev) => clampOffset(prev.x, prev.y, nextScale))
+      return
+    }
+    if (g.mode === 'pan' && e.touches.length === 1 && scale > 1) {
+      const touch = e.touches[0]
+      const nx = g.originX + (touch.clientX - g.startX)
+      const ny = g.originY + (touch.clientY - g.startY)
+      setOffset(clampOffset(nx, ny, scale))
+    }
+  }
+
+  const handleTouchEnd = (e) => {
+    const g = gestureRef.current
+    if (e.touches.length === 1 && scale > 1) {
+      // Đang nhấc 1 ngón sau khi chụm -> chuyển mượt sang kéo bằng ngón còn lại để ảnh không giật
+      const touch = e.touches[0]
+      g.mode = 'pan'
+      g.startX = touch.clientX
+      g.startY = touch.clientY
+      g.originX = offset.x
+      g.originY = offset.y
+      return
+    }
+    if (e.touches.length === 0) {
+      g.mode = 'none'
+      setIsDragging(false)
+      if (scale <= 1.04) resetZoom()
+    }
+  }
+
+  // Hỗ trợ kéo ảnh & cuộn con lăn phóng to trên máy tính
+  const handleMouseDown = (e) => {
+    if (scale <= 1) return
+    e.preventDefault()
+    const g = gestureRef.current
+    g.mode = 'pan'
+    g.startX = e.clientX
+    g.startY = e.clientY
+    g.originX = offset.x
+    g.originY = offset.y
+    setIsDragging(true)
+  }
+
+  const handleMouseMove = (e) => {
+    const g = gestureRef.current
+    if (g.mode !== 'pan' || scale <= 1) return
+    const nx = g.originX + (e.clientX - g.startX)
+    const ny = g.originY + (e.clientY - g.startY)
+    setOffset(clampOffset(nx, ny, scale))
+  }
+
+  const handleMouseUp = () => {
+    gestureRef.current.mode = 'none'
+    setIsDragging(false)
+  }
+
+  // Gắn sự kiện cuộn con lăn chuột không passive để phóng to/thu nhỏ mượt trên máy tính mà không cuộn nền
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const onWheel = (e) => {
+      e.preventDefault()
+      const delta = e.deltaY < 0 ? 0.35 : -0.35
+      applyScale(scale + delta)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [applyScale, scale])
+
+  const handleDoubleClick = () => {
+    if (scale > 1.05) resetZoom()
+    else {
+      setScale(2.4)
+      setOffset({ x: 0, y: 0 })
+    }
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 bg-black/92 flex flex-col select-none"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Xem ảnh minh họa phóng to"
+    >
+      {/* Thanh công cụ trên cùng: nút Thu nhỏ, phần trăm phóng to, Phóng to, Đặt lại & Đóng */}
+      <div
+        className="flex items-center justify-between gap-2 px-3 sm:px-5 py-3 bg-black/50 border-b border-white/10 shrink-0"
+        style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}
+      >
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => applyScale(scale - 0.5)}
+            disabled={scale <= 1}
+            aria-label="Thu nhỏ"
+            className="p-2 rounded-full bg-white/12 hover:bg-white/22 text-white disabled:opacity-35 transition"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={resetZoom}
+            title="Đưa về kích thước gốc"
+            className="px-2.5 py-1.5 rounded-full bg-white/12 hover:bg-white/22 text-white text-xs font-bold tabular-nums min-w-[56px] transition"
+          >
+            {Math.round(scale * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => applyScale(scale + 0.5)}
+            disabled={scale >= 4}
+            aria-label="Phóng to"
+            className="p-2 rounded-full bg-white/12 hover:bg-white/22 text-white disabled:opacity-35 transition"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          {scale > 1 && (
+            <button
+              type="button"
+              onClick={resetZoom}
+              aria-label="Đặt lại kích thước"
+              className="p-2 rounded-full bg-white/12 hover:bg-white/22 text-white transition"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Đóng ảnh phóng to"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition"
+        >
+          <X className="w-4 h-4" />
+          Đóng
+        </button>
+      </div>
+
+      {/* Vùng hiển thị ảnh tương tác (hỗ trợ chụm 2 ngón phóng to + kéo xem mọi chi tiết) */}
+      <div
+        ref={stageRef}
+        onClick={(e) => {
+          if (e.target === e.currentTarget && scale <= 1) onClose()
+        }}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={handleMouseUp}
+        onDoubleClick={handleDoubleClick}
+        style={{ touchAction: 'none' }}
+        className={`flex-1 overflow-hidden flex items-center justify-center p-2 sm:p-5 ${
+          scale > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'
+        }`}
+      >
+        <img
+          ref={imgRef}
+          src={image.src}
+          alt={image.caption}
+          draggable={false}
+          style={{
+            transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
+            transition: isDragging ? 'none' : 'transform 160ms ease-out',
+            willChange: 'transform',
+          }}
+          className="max-h-full max-w-full w-auto h-auto rounded-xl shadow-2xl object-contain pointer-events-none"
+        />
+      </div>
+
+      {/* Chú thích ảnh & gợi ý thao tác phóng to ở cạnh dưới */}
+      <div
+        className="px-4 py-3 bg-black/50 border-t border-white/10 text-center space-y-1 shrink-0"
+        style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
+      >
+        <p className="text-xs sm:text-sm text-white/95 max-w-2xl mx-auto">{image.caption}</p>
+        <p className="text-[11px] text-white/60">
+          Chụm 2 ngón, chạm đúp hoặc bấm nút + / − để phóng to tối đa 400% · Kéo tay để xem chi tiết
+        </p>
+      </div>
+    </div>,
+    document.body
   )
 }
 
@@ -697,33 +994,8 @@ export default function Guide() {
         </section>
       </main>
 
-      {/* Lightbox phóng to hình minh họa khi bấm vào ảnh */}
-      {zoomedImg && (
-        <div
-          onClick={() => setZoomedImg(null)}
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex flex-col items-center justify-center p-3 sm:p-6"
-        >
-          <button
-            type="button"
-            onClick={() => setZoomedImg(null)}
-            aria-label="Đóng ảnh phóng to"
-            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-5xl w-full flex flex-col items-center gap-3"
-          >
-            <img
-              src={zoomedImg.src}
-              alt={zoomedImg.caption}
-              className="max-h-[82vh] w-auto max-w-full rounded-xl shadow-2xl object-contain"
-            />
-            <p className="text-xs sm:text-sm text-white/90 text-center max-w-2xl">{zoomedImg.caption}</p>
-          </div>
-        </div>
-      )}
+      {/* Lightbox phóng to & kéo xem chi tiết hình minh họa khi bấm vào ảnh */}
+      {zoomedImg && <ImageZoomLightbox image={zoomedImg} onClose={() => setZoomedImg(null)} />}
     </div>
   )
 }
