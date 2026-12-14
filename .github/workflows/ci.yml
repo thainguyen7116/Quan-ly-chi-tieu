@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend — Syntax & QA Tests
+    name: Backend tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -63,7 +63,7 @@ jobs:
           node scripts/qa-test.js
 
   frontend:
-    name: Frontend — Lint & Production Build
+    name: Frontend build
     runs-on: ubuntu-latest
     defaults:
       run:
