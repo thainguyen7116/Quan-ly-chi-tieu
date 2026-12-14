@@ -9,6 +9,8 @@ Personal finance web app for tracking daily income/expenses, managing multiple w
 
 - Live app: https://quan-ly-chi-tieu-five-fawn.vercel.app
 - User guide: https://quan-ly-chi-tieu-five-fawn.vercel.app/guide
+- Demo Account: x19.1thainguyen@gmail.com
+- Pass: taikhoandemo
 
 ## What it does
 
