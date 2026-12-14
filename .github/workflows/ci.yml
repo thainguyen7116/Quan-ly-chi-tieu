@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend — Syntax & QA Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Check JavaScript syntax
+        run: |
+          find . -maxdepth 3 -name "*.js" -not -path "./node_modules/*" -print0 | xargs -0 -n1 node --check
+
+      - name: Run automated QA test suite
+        env:
+          PORT: "5055"
+          JWT_SECRET: ci_github_actions_test_secret_key_change_not_needed
+          CLIENT_URL: http://localhost:5173
+          DB_PATH: /tmp/ci-so-chi-tieu.db
+          QA_API_URL: http://127.0.0.1:5055/api
+        run: |
+          rm -f "$DB_PATH"
+          node server.js &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true; rm -f "$DB_PATH"' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:5055/api/health" > /dev/null; then
+              echo "Backend server is ready."
+              break
+            fi
+            sleep 0.5
+          done
+
+          curl -fsS "http://127.0.0.1:5055/api/health"
+          echo ""
+          node scripts/qa-test.js
+
+  frontend:
+    name: Frontend — Lint & Production Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run linter (oxlint)
+        run: npm run lint
+
+      - name: Build production bundle (Vite)
+        run: npm run build

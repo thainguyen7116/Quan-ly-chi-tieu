@@ -19,6 +19,12 @@
   </p>
 
   <p>
+    <a href="https://github.com/thainguyen7116/Quan-ly-chi-tieu/actions/workflows/ci.yml">
+      <img src="https://github.com/thainguyen7116/Quan-ly-chi-tieu/actions/workflows/ci.yml/badge.svg" alt="Trạng thái CI" />
+    </a>
+    <a href="./LICENSE">
+      <img src="https://img.shields.io/badge/License-MIT-2D7A63?style=flat-square" alt="MIT License" />
+    </a>
     <img src="https://img.shields.io/badge/React-19.2-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" />
     <img src="https://img.shields.io/badge/Vite-8.2-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 8" />
     <img src="https://img.shields.io/badge/Tailwind%20CSS-v4.3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
