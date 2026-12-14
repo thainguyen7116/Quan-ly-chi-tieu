@@ -9,6 +9,8 @@
 
 - Web chạy thật: https://quan-ly-chi-tieu-five-fawn.vercel.app
 - Hướng dẫn sử dụng: https://quan-ly-chi-tieu-five-fawn.vercel.app/guide
+- Tài khoản demo: x19.1thainguyen@gmail.com
+- Mật khẩu: taikhoandemo
 
 ## Chức năng chính
 
