@@ -335,40 +335,50 @@ export default function Transactions() {
             </div>
           </div>
 
-          {/* Hàng 2: Chọn khoảng Từ ngày - Đến ngày (kích hoạt input date gốc qua ref) + Nút đặt lại */}
+          {/* Hàng 2: Chọn khoảng Từ ngày - Đến ngày (phủ input date trong suốt toàn ô để mở lịch mượt trên cả mobile & desktop) + Nút đặt lại */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
             <div>
               <label className="block text-xs font-bold text-[#5E5547] dark:text-[#93ABA1] mb-1">Từ ngày</label>
-              <div
-                onClick={() => startRef.current?.showPicker?.()}
-                className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#DDD3C1] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#13263B] dark:text-[#E7F0EC] cursor-pointer hover:border-[#13263B] dark:hover:border-[#5CC9A7] tabular-nums"
-              >
+              <div className="relative flex items-center justify-between px-3 py-2 rounded-xl border border-[#DDD3C1] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#13263B] dark:text-[#E7F0EC] cursor-pointer hover:border-[#13263B] dark:hover:border-[#5CC9A7] tabular-nums">
                 <span>{formatDisplayDate(startDate)}</span>
-                <Calendar className="w-4 h-4 text-[#7C7160] dark:text-[#8CA49A]" />
+                <Calendar className="w-4 h-4 text-[#7C7160] dark:text-[#8CA49A] shrink-0" />
                 <input
                   ref={startRef}
                   type="date"
+                  aria-label="Từ ngày"
                   value={startDate}
+                  onClick={(e) => {
+                    try {
+                      e.currentTarget.showPicker?.()
+                    } catch {
+                      // iOS Safari tự mở lịch sẵn
+                    }
+                  }}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="sr-only"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                 />
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-bold text-[#5E5547] dark:text-[#93ABA1] mb-1">Đến ngày</label>
-              <div
-                onClick={() => endRef.current?.showPicker?.()}
-                className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#DDD3C1] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#13263B] dark:text-[#E7F0EC] cursor-pointer hover:border-[#13263B] dark:hover:border-[#5CC9A7] tabular-nums"
-              >
+              <div className="relative flex items-center justify-between px-3 py-2 rounded-xl border border-[#DDD3C1] dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-[#13263B] dark:text-[#E7F0EC] cursor-pointer hover:border-[#13263B] dark:hover:border-[#5CC9A7] tabular-nums">
                 <span>{formatDisplayDate(endDate)}</span>
-                <Calendar className="w-4 h-4 text-[#7C7160] dark:text-[#8CA49A]" />
+                <Calendar className="w-4 h-4 text-[#7C7160] dark:text-[#8CA49A] shrink-0" />
                 <input
                   ref={endRef}
                   type="date"
+                  aria-label="Đến ngày"
                   value={endDate}
+                  onClick={(e) => {
+                    try {
+                      e.currentTarget.showPicker?.()
+                    } catch {
+                      // iOS Safari tự mở lịch sẵn
+                    }
+                  }}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="sr-only"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                 />
               </div>
             </div>

@@ -49,6 +49,16 @@ const formatDisplayDate = (isoDate) => {
   return `${d}/${m}/${y}`
 }
 
+// Trả về chuỗi ISO `YYYY-MM-DD` lệch `daysOffset` ngày so với hôm nay (0 = hôm nay, -1 = hôm qua, -2 = hôm kia)
+const getOffsetISO = (daysOffset = 0) => {
+  const d = new Date()
+  d.setDate(d.getDate() + daysOffset)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
 export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess }) {
   // ==================== STATE & REF ====================
 
@@ -254,14 +264,12 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
     }
   }
 
-  // Mở bộ chọn ngày gốc của trình duyệt từ thẻ hiển thị `DD/MM/YYYY`:
-  // ưu tiên `showPicker()` trên trình duyệt hiện đại, fallback sang `focus()` + `click()` cho trình duyệt cũ
-  const handleOpenDatePicker = () => {
-    if (dateInputRef.current?.showPicker) {
-      dateInputRef.current.showPicker()
-    } else {
-      dateInputRef.current?.focus()
-      dateInputRef.current?.click()
+  // Mở bộ chọn lịch trên trình duyệt desktop; trên iOS/Android Safari chạm thẳng vào input phủ toàn ô sẽ tự mở lịch gốc
+  const handleDateInputClick = (e) => {
+    try {
+      e.currentTarget.showPicker?.()
+    } catch {
+      // Bỏ qua trên các trình duyệt không cho gọi showPicker (iOS tự mở lịch sẵn)
     }
   }
 
@@ -547,44 +555,72 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
         </div>
 
         {/* Khối 4: Chọn Ví tiền & Ngày giao dịch */}
-        <div className="grid grid-cols-2 gap-3">
-          {/* Select chọn ví nguồn / ví nhận */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">
-              Ví tiền
-            </label>
-            <select
-              value={walletId}
-              onChange={(e) => setWalletId(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-slate-800 dark:text-[#E7F0EC] focus:outline-none focus:border-teal-600"
-            >
-              {wallets.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-3">
+            {/* Select chọn ví nguồn / ví nhận */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">
+                Ví tiền
+              </label>
+              <select
+                value={walletId}
+                onChange={(e) => setWalletId(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#2B3E37] bg-white dark:bg-[#101815] text-sm text-slate-800 dark:text-[#E7F0EC] focus:outline-none focus:border-teal-600"
+              >
+                {wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Ô chọn ngày hiển thị dạng `DD/MM/YYYY`, phủ `<input type="date">` trong suốt toàn ô để bấm chọn mượt trên cả iPhone/Android/PC */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">
+                Ngày
+              </label>
+              <div className="relative flex items-center justify-between w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#2B3E37] text-sm text-slate-800 dark:text-[#E7F0EC] bg-white dark:bg-[#101815] cursor-pointer hover:border-teal-600 focus-within:border-teal-600 tabular-nums">
+                <span>{formatDisplayDate(date)}</span>
+                <Calendar className="w-4 h-4 text-slate-400 dark:text-[#8CA49A] shrink-0" />
+                <input
+                  ref={dateInputRef}
+                  type="date"
+                  aria-label="Chọn ngày giao dịch"
+                  value={date}
+                  onClick={handleDateInputClick}
+                  onChange={(e) => {
+                    if (e.target.value) setDate(e.target.value)
+                  }}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+              </div>
+            </div>
           </div>
 
-          {/* Ô chọn ngày hiển thị dạng `DD/MM/YYYY`, bọc `<input type="date">` ẩn (`sr-only`) bên trong */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">
-              Ngày
-            </label>
-            <div
-              onClick={handleOpenDatePicker}
-              className="relative flex items-center justify-between w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#2B3E37] text-sm text-slate-800 dark:text-[#E7F0EC] bg-white dark:bg-[#101815] cursor-pointer hover:border-teal-600 tabular-nums"
-            >
-              <span>{formatDisplayDate(date)}</span>
-              <Calendar className="w-4 h-4 text-slate-400 dark:text-[#8CA49A]" />
-              <input
-                ref={dateInputRef}
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="sr-only"
-              />
-            </div>
+          {/* Phím chọn nhanh ngày: Hôm nay / Hôm qua / Hôm kia để ghi bù chỉ với 1 chạm */}
+          <div className="flex items-center justify-end gap-1.5">
+            {[
+              { label: 'Hôm nay', value: getOffsetISO(0) },
+              { label: 'Hôm qua', value: getOffsetISO(-1) },
+              { label: 'Hôm kia', value: getOffsetISO(-2) },
+            ].map((item) => {
+              const active = date === item.value
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => setDate(item.value)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                    active
+                      ? 'bg-[#EAF3F0] dark:bg-[#183028] text-[#236350] dark:text-[#6EE7B7] border-[#2D7A63]/40 dark:border-[#5CC9A7]/40'
+                      : 'bg-slate-50 dark:bg-[#192622] text-slate-500 dark:text-[#93ABA1] border-slate-200 dark:border-[#253630] hover:border-teal-500'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              )
+            })}
           </div>
         </div>
 

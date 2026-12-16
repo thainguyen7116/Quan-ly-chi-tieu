@@ -51,13 +51,12 @@ export default function TransferModal({ isOpen, onClose, wallets, onSuccess }) {
 
   // ==================== HÀM XỬ LÝ SỰ KIỆN ====================
 
-  // Kích hoạt bộ chọn ngày gốc của trình duyệt (hỗ trợ `showPicker()` và fallback `focus` + `click`)
-  const handleOpenDatePicker = () => {
-    if (dateInputRef.current?.showPicker) {
-      dateInputRef.current.showPicker()
-    } else {
-      dateInputRef.current?.focus()
-      dateInputRef.current?.click()
+  // Mở bộ chọn lịch trên desktop; trên iOS/Android input trong suốt phủ toàn ô sẽ tự mở lịch gốc khi chạm
+  const handleDateInputClick = (e) => {
+    try {
+      e.currentTarget.showPicker?.()
+    } catch {
+      // iOS Safari tự mở lịch sẵn
     }
   }
 
@@ -143,21 +142,22 @@ export default function TransferModal({ isOpen, onClose, wallets, onSuccess }) {
 
         {/* Khối 3: Ngày chuyển & Ghi chú */}
         <div className="grid grid-cols-2 gap-3">
-          {/* Ô chọn ngày hiển thị dạng `DD/MM/YYYY` kèm `<input type="date">` ẩn (`sr-only`) */}
+          {/* Ô chọn ngày hiển thị dạng `DD/MM/YYYY` kèm `<input type="date">` phủ toàn ô để chọn mượt trên mọi thiết bị */}
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-[#93ABA1] uppercase mb-1">Ngày chuyển</label>
-            <div
-              onClick={handleOpenDatePicker}
-              className="relative flex items-center justify-between w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#2B3E37] text-sm text-slate-800 dark:text-[#E7F0EC] bg-white dark:bg-[#101815] cursor-pointer hover:border-teal-600 tabular-nums"
-            >
+            <div className="relative flex items-center justify-between w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#2B3E37] text-sm text-slate-800 dark:text-[#E7F0EC] bg-white dark:bg-[#101815] cursor-pointer hover:border-teal-600 focus-within:border-teal-600 tabular-nums">
               <span>{formatDisplayDate(date)}</span>
-              <Calendar className="w-4 h-4 text-slate-400 dark:text-[#8CA49A]" />
+              <Calendar className="w-4 h-4 text-slate-400 dark:text-[#8CA49A] shrink-0" />
               <input
                 ref={dateInputRef}
                 type="date"
+                aria-label="Chọn ngày chuyển tiền"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="sr-only"
+                onClick={handleDateInputClick}
+                onChange={(e) => {
+                  if (e.target.value) setDate(e.target.value)
+                }}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
               />
             </div>
           </div>
