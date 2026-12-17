@@ -343,6 +343,60 @@ function initDb() {
       )
     `)
 
+    // 11. Bảng recurring_budgets: lưu quy tắc tự động lặp lại ngân sách theo tháng hoặc theo tuần (VD: tiền trọ 1tr8 lặp hằng tháng)
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS recurring_budgets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        category_id INTEGER NOT NULL,
+        period_type TEXT NOT NULL CHECK(period_type IN ('monthly', 'weekly')),
+        amount_limit INTEGER NOT NULL CHECK(amount_limit > 0),
+        start_year INTEGER,
+        start_month INTEGER,
+        start_week TEXT,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
+      )
+    `)
+
+    await db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_recurring_budgets_user_period
+      ON recurring_budgets(user_id, period_type, is_active)
+    `)
+
+    // 12. Bảng weekly_budgets: lưu hạn mức chi tiêu theo từng tuần (Thứ 2 -> Chủ nhật) cho từng danh mục
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS weekly_budgets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        category_id INTEGER NOT NULL,
+        week_start TEXT NOT NULL,
+        week_end TEXT NOT NULL,
+        amount_limit INTEGER NOT NULL CHECK(amount_limit > 0),
+        recurring_id INTEGER REFERENCES recurring_budgets(id) ON DELETE SET NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE,
+        UNIQUE(user_id, category_id, week_start)
+      )
+    `)
+
+    await db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_weekly_budgets_user_week
+      ON weekly_budgets(user_id, week_start)
+    `)
+
+    // 13. Bảng recurring_budget_skips: ghi nhận các kỳ mà người dùng chủ động xóa 1 lần để không bị tự động tạo lại khi tải trang
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS recurring_budget_skips (
+        recurring_id INTEGER NOT NULL,
+        period_key TEXT NOT NULL,
+        PRIMARY KEY (recurring_id, period_key),
+        FOREIGN KEY (recurring_id) REFERENCES recurring_budgets(id) ON DELETE CASCADE
+      )
+    `)
+
     // === 3. Migration an toàn cho cơ sở dữ liệu cũ ===
     await ensureColumn('users', 'token_version', 'INTEGER NOT NULL DEFAULT 0')
     await ensureColumn('users', 'cycle_start_day', 'INTEGER NOT NULL DEFAULT 1')
@@ -356,6 +410,7 @@ function initDb() {
     await ensureColumn('users', 'auth_provider', "TEXT NOT NULL DEFAULT 'local'")
     await ensureColumn('users', 'provider_id', 'TEXT')
     await ensureColumn('transactions', 'to_wallet_id', 'INTEGER REFERENCES wallets(id) ON DELETE RESTRICT')
+    await ensureColumn('budgets', 'recurring_id', 'INTEGER REFERENCES recurring_budgets(id) ON DELETE SET NULL')
 
     await db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique

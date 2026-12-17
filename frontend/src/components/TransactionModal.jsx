@@ -312,16 +312,18 @@ export default function TransactionModal({ isOpen, onClose, editingTx, onSuccess
       const baseActionText = editingTx ? 'Đã cập nhật giao dịch' : 'Đã lưu giao dịch'
 
       if (budgetAlert?.level === 'exceeded') {
+        const periodTxt = budgetAlert.period || 'tháng'
         const overText =
           budgetAlert.overAmount > 0
-            ? `vượt kế hoạch ${formatVND(budgetAlert.overAmount)} (${budgetAlert.percentage}%)`
-            : `đạt 100% kế hoạch tháng`
+            ? `vượt kế hoạch ${periodTxt} ${formatVND(budgetAlert.overAmount)} (${budgetAlert.percentage}%)`
+            : `đạt 100% kế hoạch ${periodTxt}`
         toast.error(`${baseActionText} — Cảnh báo: "${budgetAlert.categoryName}" ${overText}`, {
           duration: 5500,
         })
       } else if (budgetAlert?.level === 'warning') {
+        const periodTxt = budgetAlert.period || 'tháng'
         toast(
-          `${baseActionText} — "${budgetAlert.categoryName}" đã dùng ${budgetAlert.percentage}% kế hoạch (còn ${formatVND(budgetAlert.remaining)})`,
+          `${baseActionText} — "${budgetAlert.categoryName}" đã dùng ${budgetAlert.percentage}% kế hoạch ${periodTxt} (còn ${formatVND(budgetAlert.remaining)})`,
           {
             icon: '⚠️',
             duration: 4500,

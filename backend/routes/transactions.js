@@ -24,6 +24,7 @@ const { z } = require('zod')
 const { db, runTransaction } = require('../db')
 const authMiddleware = require('../middleware/auth')
 const validate = require('../middleware/validate')
+const budgetsRouter = require('./budgets')
 
 const router = express.Router()
 // Mọi API giao dịch đều yêu cầu đăng nhập; `req.user.id` dùng để cách ly dữ liệu từng người dùng
@@ -72,9 +73,16 @@ async function checkSpendingAlerts(userId, categoryId, type, transactionDate) {
   const year = Number(yearStr)
   const month = Number(monthStr)
   const ym = `${yearStr}-${monthStr}`
+  const { weekStart, weekEnd } = budgetsRouter.getWeekBounds(transactionDate)
 
-  // Bước 2 & 3: Chạy song song truy vấn hạn mức danh mục, tổng đã chi danh mục và tổng thu/chi toàn tháng
-  const [budget, catSpentRow, monthly] = await Promise.all([
+  // Tự động nạp ngân sách lặp lại (nếu có) trước khi kiểm tra cảnh báo vượt kế hoạch
+  await Promise.all([
+    budgetsRouter.materializeRecurringMonthly(userId, month, year),
+    budgetsRouter.materializeRecurringWeekly(userId, weekStart, weekEnd),
+  ])
+
+  // Bước 2 & 3: Chạy song song truy vấn hạn mức tháng, hạn mức tuần, tổng đã chi và tổng thu/chi toàn tháng
+  const [budget, catSpentRow, weeklyBudget, weeklySpentRow, monthly] = await Promise.all([
     db
       .prepare(
         `SELECT b.amount_limit, c.name AS category_name
@@ -93,6 +101,22 @@ async function checkSpendingAlerts(userId, categoryId, type, transactionDate) {
       .get(userId, categoryId, ym),
     db
       .prepare(
+        `SELECT wb.amount_limit, c.name AS category_name
+         FROM weekly_budgets wb
+         JOIN categories c ON c.id = wb.category_id
+         WHERE wb.user_id = ? AND wb.category_id = ? AND wb.week_start = ?`
+      )
+      .get(userId, categoryId, weekStart),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(amount), 0) AS spent
+         FROM transactions
+         WHERE user_id = ? AND category_id = ? AND type = 'expense'
+           AND transaction_date >= ? AND transaction_date <= ?`
+      )
+      .get(userId, categoryId, weekStart, weekEnd),
+    db
+      .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS totalIncome,
            COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS totalExpense
@@ -102,32 +126,45 @@ async function checkSpendingAlerts(userId, categoryId, type, transactionDate) {
       .get(userId, ym),
   ])
 
-  let budgetAlert = null
-  if (budget) {
-    const spent = Number(catSpentRow?.spent || 0)
-    const percentage = Math.round((spent / budget.amount_limit) * 1000) / 10
-    const remaining = budget.amount_limit - spent
-
-    if (spent > budget.amount_limit || percentage >= 100) {
-      budgetAlert = {
+  const evalAlert = (b, spentVal, periodLabel) => {
+    if (!b) return null
+    const spent = Number(spentVal || 0)
+    const percentage = Math.round((spent / b.amount_limit) * 1000) / 10
+    const remaining = b.amount_limit - spent
+    if (spent > b.amount_limit || percentage >= 100) {
+      return {
         level: 'exceeded',
-        categoryName: budget.category_name,
+        period: periodLabel,
+        categoryName: b.category_name,
         spent,
-        limit: budget.amount_limit,
-        overAmount: Math.max(0, spent - budget.amount_limit),
+        limit: b.amount_limit,
+        overAmount: Math.max(0, spent - b.amount_limit),
         percentage,
       }
-    } else if (percentage >= 70) {
-      budgetAlert = {
+    }
+    if (percentage >= 70) {
+      return {
         level: 'warning',
-        categoryName: budget.category_name,
+        period: periodLabel,
+        categoryName: b.category_name,
         spent,
-        limit: budget.amount_limit,
+        limit: b.amount_limit,
         remaining,
         percentage,
       }
     }
+    return null
   }
+
+  const monthlyAlert = evalAlert(budget, catSpentRow?.spent, 'tháng')
+  const weeklyAlert = evalAlert(weeklyBudget, weeklySpentRow?.spent, 'tuần')
+  // Ưu tiên cảnh báo vượt mức (exceeded) của tuần hoặc tháng trước cảnh báo sắp chạm (warning)
+  const budgetAlert =
+    monthlyAlert?.level === 'exceeded'
+      ? monthlyAlert
+      : weeklyAlert?.level === 'exceeded'
+      ? weeklyAlert
+      : monthlyAlert || weeklyAlert
 
   let incomeAlert = null
   if (monthly.totalIncome > 0 && monthly.totalExpense > monthly.totalIncome) {

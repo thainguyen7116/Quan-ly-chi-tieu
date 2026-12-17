@@ -16,6 +16,7 @@
 const express = require('express')
 const { db } = require('../db')
 const authMiddleware = require('../middleware/auth')
+const budgetsRouter = require('./budgets')
 
 const router = express.Router()
 // Toàn bộ endpoint báo cáo Dashboard đều yêu cầu đăng nhập để chỉ thống kê dữ liệu của `req.user.id`
@@ -34,6 +35,9 @@ router.get('/summary', async (req, res, next) => {
     const year = parseInt(req.query.year, 10) || now.getFullYear()
     // Định dạng `YYYY-MM` dùng để lọc giao dịch theo tháng bằng `strftime('%Y-%m', transaction_date)`
     const ym = `${year}-${String(month).padStart(2, '0')}`
+
+    // Tự động nạp các ngân sách tháng đang bật lặp lại trước khi thống kê Top 3 ngân sách
+    await budgetsRouter.materializeRecurringMonthly(req.user.id, month, year)
 
     // Bước 2: Chạy song song 6 truy vấn đọc độc lập bằng Promise.all để giảm từ 6 vòng mạng xuống còn 1 vòng khi dùng Turso Cloud
     const [

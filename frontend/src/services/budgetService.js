@@ -1,43 +1,52 @@
 /**
  * ============================================================================
- * budgetService.js — API quản lý Kế hoạch Ngân sách theo tháng
+ * budgetService.js — API quản lý Kế hoạch Ngân sách (Tháng / Tuần & Lặp lại)
  * ============================================================================
  * Ánh xạ sang backend/routes/budgets.js.
- *
- * Điểm quan trọng trong luồng dữ liệu:
- *  - `getAll(month, year)` trả về toàn bộ kế hoạch tháng kèm số thực tế đã chi,
- *    tổng thu nhập tháng, tổng số dư ví và các cờ cảnh báo vượt thu nhập/vượt hạn mức.
- *  - `create` và `update` trả thêm `warning` nếu tổng kế hoạch tháng vượt quá
- *    thu nhập tháng (hoặc vượt tổng số dư ví), để BudgetModal nhắc người dùng.
  */
 
 import api from './api'
 
 export const budgetService = {
-  // Lấy kế hoạch ngân sách + tổng hợp thực chi của 1 tháng/năm cụ thể
+  // Lấy kế hoạch ngân sách tháng (tương thích ngược cho TransactionModal)
   getAll: async (month, year) => {
-    const res = await api.get('/budgets', { params: { month, year } })
-    // Trả về danh sách hạn mức theo danh mục cùng các chỉ số tổng hợp tháng
+    const res = await api.get('/budgets', { params: { period: 'monthly', month, year } })
     return res.data.data
   },
 
-  // Lập ngân sách mới cho một danh mục chi tiêu trong tháng
+  // Lấy kế hoạch ngân sách theo kỳ: 'monthly' (month, year) hoặc 'weekly' (weekStart)
+  getByPeriod: async ({ period = 'monthly', month, year, weekStart }) => {
+    const params =
+      period === 'weekly'
+        ? { period: 'weekly', weekStart }
+        : { period: 'monthly', month, year }
+    const res = await api.get('/budgets', { params })
+    return res.data.data
+  },
+
+  // Lập ngân sách mới (tháng hoặc tuần, có thể kèm `is_recurring: true`)
   create: async (data) => {
     const res = await api.post('/budgets', data)
-    // Kèm theo `warning` (nếu tổng ngân sách vượt thu nhập tháng hoặc tổng số dư ví) để UI nhắc nhở
     return { ...res.data.data, warning: res.data.warning || null }
   },
 
-  // Điều chỉnh hạn mức ngân sách đã lập theo `id`
+  // Điều chỉnh hạn mức (và trạng thái lặp lại) của ngân sách đã lập
   update: async (id, data) => {
     const res = await api.put(`/budgets/${id}`, data)
-    // Trả bản ghi đã cập nhật cùng cảnh báo mới (nếu có) sau khi đổi hạn mức
     return { ...res.data.data, warning: res.data.warning || null }
   },
 
-  // Xóa ngân sách của danh mục trong tháng theo `id`
-  remove: async (id) => {
-    const res = await api.delete(`/budgets/${id}`)
+  // Xóa ngân sách 1 kỳ (`period`: 'monthly' | 'weekly', `stopRecurring`: true nếu muốn ngưng lặp luôn)
+  remove: async (id, { period = 'monthly', stopRecurring = false } = {}) => {
+    const res = await api.delete(`/budgets/${id}`, {
+      params: { period, stopRecurring: stopRecurring ? 'true' : 'false' },
+    })
+    return res.data
+  },
+
+  // Ngưng tự động lặp lại cho các kỳ tương lai (giữ nguyên các kỳ đã tạo)
+  stopRecurring: async (recurringId) => {
+    const res = await api.post(`/budgets/recurring/${recurringId}/stop`)
     return res.data
   },
 }
